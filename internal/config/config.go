@@ -284,7 +284,7 @@ func (c *Config) PickReviewers(names []string, isLocal bool) ([]*Reviewer, error
 		for _, name := range names {
 			r, ok := c.Reviewers[name]
 			if !ok {
-				return &PickError{fmt.Sprintf("there is no reviewer %q; use %s", name, oneOf(c.reviewerNames()))}
+				return &PickError{fmt.Sprintf("there is no reviewer %q; use %s", name, oneOf(c.reviewerNames(isLocal)))}
 			}
 
 			if r.LocalOnly && !isLocal {
@@ -314,6 +314,9 @@ func (c *Config) PickReviewers(names []string, isLocal bool) ([]*Reviewer, error
 	return picked, nil
 }
 
-func (c *Config) reviewerNames() []string {
-	return slices.Sorted(maps.Keys(c.Reviewers))
+// reviewerNames returns the names of the reviewers for a local branch or for a change on a forge.
+func (c *Config) reviewerNames(isLocal bool) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(c.Reviewers)), func(name string) bool {
+		return c.Reviewers[name].LocalOnly && !isLocal
+	})
 }

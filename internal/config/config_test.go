@@ -399,13 +399,19 @@ func TestLoadValidates(t *testing.T) {
 			"default for local branches",
 			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "opus"`, "model = \"opus\"\nlocal_only = true").
 				Replace(valid),
-			`review.reviewers: "claude" has local_only`,
+			`review.reviewers: "claude" has local_only, but would run on pull requests too; use "security"`,
 		},
 		{
 			"judge for local branches",
 			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "gpt"`, "model = \"gpt\"\nlocal_only = true").
 				Replace(valid),
-			`review.judge: "security" has local_only`,
+			`review.judge: "security" has local_only, but would run on pull requests too; use "claude"`,
+		},
+		{
+			"all for local branches",
+			strings.NewReplacer(`model = "opus"`, "model = \"opus\"\nlocal_only = true", `model = "gpt"`,
+				"model = \"gpt\"\nlocal_only = true").Replace(valid),
+			"reviewers: all have local_only; add one without it",
 		},
 		{"only focused", strings.Replace(valid, `["claude"]`, `["security"]`, 1), "add one without a focus"},
 		{
@@ -512,19 +518,23 @@ func TestPickReviewers(t *testing.T) {
 		}
 	}
 
-	_, err := cfg.PickReviewers([]string{"gpt"}, true)
-	if err == nil || err.Error() != `there is no reviewer "gpt"; use "claude" or "security"` {
-		t.Errorf("unknown reviewer: got error %v", err)
-	}
-
 	local := &Reviewer{Name: "local", LocalOnly: true}
 	cfg.Reviewers["local"] = local
 
-	if picked, err := cfg.PickReviewers(
-		[]string{"local"},
-		true,
-	); err != nil ||
-		!slices.Equal(picked, []*Reviewer{local}) {
+	for _, test := range []struct {
+		isLocal bool
+		want    string
+	}{
+		{true, `there is no reviewer "gpt"; use "claude", "local" or "security"`},
+		{false, `there is no reviewer "gpt"; use "claude" or "security"`},
+	} {
+		if _, err := cfg.PickReviewers([]string{"gpt"}, test.isLocal); err == nil || err.Error() != test.want {
+			t.Errorf("unknown reviewer: got error %v, want %s", err, test.want)
+		}
+	}
+
+	picked, err := cfg.PickReviewers([]string{"local"}, true)
+	if err != nil || !slices.Equal(picked, []*Reviewer{local}) {
 		t.Errorf("local branch: got %v and error %v", picked, err)
 	}
 
