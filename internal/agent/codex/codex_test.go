@@ -406,7 +406,7 @@ func TestLimits(t *testing.T) {
 	}
 
 	task := runner.tasks[0]
-	if !task.HoldStdin || strings.Count(task.Stdin, "\n") != 3 || homeOf(task) == "" {
+	if !task.HoldStdin || strings.Count(task.Stdin, "\n") != 4 || homeOf(task) == "" {
 		t.Errorf("got task %+v", task)
 	}
 
@@ -416,6 +416,93 @@ func TestLimits(t *testing.T) {
 	if limits != nil || err != nil || len(unused.tasks) != 0 {
 		t.Errorf("with an API key: got %+v, %v", limits, err)
 	}
+}
+
+// TestLimitsRenewLogin checks that a login that OpenAI rejects is renewed, once, before the limits are asked for again. The
+// server may only be stopped once it has told the account, because until then it can be renewing the login itself.
+func TestLimitsRenewLogin(t *testing.T) {
+	const (
+		rejected = `{"id":2,"error":{"message":"failed to fetch codex rate limits: GET https://x failed: 401 Unauthorized; "}}`
+		account  = `{"id":3,"result":{}}`
+	)
+
+	limits := string(testdata(t, "limits"))
+
+	for name, test := range map[string]struct {
+		answers  []string // of each server
+		requests []string
+		want     string // in the error; empty when the limits come
+	}{
+		"renewed": {
+			[]string{rejected + "\n" + account, account, limits},
+			[]string{limitsRequest, renewRequest, limitsRequest},
+			"",
+		},
+		"account first": {
+			[]string{account + "\n" + rejected, account, limits},
+			[]string{limitsRequest, renewRequest, limitsRequest},
+			"",
+		},
+		"still rejected": {
+			[]string{rejected + "\n" + account, account, rejected + "\n" + account},
+			[]string{limitsRequest, renewRequest, limitsRequest},
+			`run "lgta login codex --profile work"`,
+		},
+		"not renewed": {
+			[]string{rejected + "\n" + account, ""},
+			[]string{limitsRequest, renewRequest},
+			`run "lgta login codex --profile work"`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner := &replay{output: map[string][]byte{}}
+			runner.onRun = func(string) {
+				runner.output["app-server"] = []byte(test.answers[len(runner.tasks)-1])
+			}
+
+			got, err := newCodex(t, runner, agent.AuthSubscription).Limits(t.Context())
+			if (err != nil) != (test.want != "") || err != nil && !strings.Contains(err.Error(), test.want) {
+				t.Errorf("got %v", err)
+			}
+
+			if err == nil && len(got) != 2 {
+				t.Errorf("got limits %+v", got)
+			}
+
+			var requests []string
+			for _, task := range runner.tasks {
+				requests = append(requests, task.Stdin)
+			}
+
+			if !slices.Equal(requests, test.requests) {
+				t.Errorf("sent %q", requests)
+			}
+		})
+	}
+
+	runner := &stopped{}
+	if _, err := newCodex(t, runner, agent.AuthSubscription).Limits(t.Context()); err == nil {
+		t.Error("got no error")
+	}
+
+	if runner.early {
+		t.Error("the server was stopped before it told the account")
+	}
+}
+
+// stopped is a server that refuses the limits and notes whether it is stopped right then.
+type stopped struct {
+	replay
+
+	early bool
+}
+
+func (s *stopped) Run(_ context.Context, task container.Task) error {
+	if task.Stdin == limitsRequest {
+		s.early = s.early || task.Output([]byte(`{"id":2,"error":{"message":"status 401"}}`)) != nil
+	}
+
+	return task.Output([]byte(`{"id":3,"result":{}}`))
 }
 
 // TestLimitsUnavailable checks which failures lie with OpenAI or the login when it is asked for the limits. The answer of
