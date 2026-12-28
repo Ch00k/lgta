@@ -27,9 +27,10 @@ CREATE TABLE reviews (
     lock       TEXT NOT NULL,                   -- the name of the file that is locked while it runs
     config     TEXT NOT NULL DEFAULT '',        -- the name of the profile, or empty when it is not known
     lgta_version TEXT NOT NULL DEFAULT '',      -- of the lgta that ran it, or empty when it is not known
-    -- How many lines the change adds and removes, and how many of them the reviewers got, which is less in a review of
-    -- what is new. Files that lgta leaves out, such as lock files and generated ones, do not count. All four are null when
-    -- the size is not known: the review failed before that, or an earlier lgta ran it.
+    -- How many lines the change adds and removes, and how many the patches that the reviewers got do. In a review of what
+    -- is new, these patches start from the last review. So the reviewed lines are not a part of the others, and can be
+    -- more. Files that lgta leaves out, such as lock files and generated ones, do not count. All four are null when the
+    -- review failed before it knew what to review, or an earlier lgta ran it.
     lines_added            INTEGER,
     lines_removed          INTEGER,
     reviewed_lines_added   INTEGER,
@@ -58,7 +59,8 @@ CREATE TABLE runs (
     -- These two are what the profile said, and null when an earlier lgta saved the run.
     effort             TEXT, -- empty when the agent chose
     focus              TEXT, -- empty for everything; a judge ignores it
-    -- The exact name of the model that answered, as the agent reported it. It is empty when it reported none.
+    -- The exact name of the model that answered, as the agent reported it. It is empty when it reported none. With some
+    -- providers, pi does not look at the name in the answer and reports the one that it asked for.
     reported_model     TEXT NOT NULL DEFAULT ''
 ) STRICT;
 

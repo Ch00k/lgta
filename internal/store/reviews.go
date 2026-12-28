@@ -50,8 +50,8 @@ type Ending struct {
 	Report    jsontext.Value // empty when it failed without one
 }
 
-// Size is how many lines a change adds and removes, and how many of them the reviewers get. Files that are left out do not
-// count.
+// Size is how many lines a change adds and removes, and how many the patches that the reviewers get do. In a review of what
+// is new, these start from the last review, so they are not a part of the first two. Files that are left out do not count.
 type Size struct {
 	Added, Removed                 int
 	ReviewedAdded, ReviewedRemoved int

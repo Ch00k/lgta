@@ -428,7 +428,7 @@ func TestModel(t *testing.T) {
 		return bytes.Replace(output, []byte(`"model":`), []byte(`"responseModel":"deepseek-flash-1224","model":`), 1)
 	}
 	invalid := finished(t, "stop", "No defects.", "")
-	failure := finished(t, "error", "", "503")
+	failure := recorded(t, "invalid-key")
 
 	for name, test := range map[string]struct {
 		outputs [][]byte
@@ -441,6 +441,10 @@ func TestModel(t *testing.T) {
 		"second attempt failed": {[][]byte{exact(invalid), failure}, nil, "deepseek/deepseek-flash-1224"},
 		"failed after an answer": {
 			[][]byte{slices.Concat(exact(finished(t, "toolUse", "", "")), failure)}, nil, "deepseek/deepseek-flash-1224",
+		},
+		"answer broke off": {[][]byte{exact(finished(t, "error", "No def", "503"))}, nil, "deepseek/deepseek-flash-1224"},
+		"second attempt of another model unusable": {
+			[][]byte{exact(invalid), finished(t, "stop", "No defects.", "")}, nil, "deepseek/deepseek-flash-1224",
 		},
 		"out of time": {
 			[][]byte{exact(finished(t, "toolUse", "", ""))}, context.DeadlineExceeded, "deepseek/deepseek-flash-1224",

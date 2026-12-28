@@ -268,7 +268,7 @@ func displayPath(filePath string) string {
 	return filePath
 }
 
-// countLines counts the lines that the patches of the files add and delete. Binary files have none.
+// countLines counts the lines that the patches of the files add and delete.
 func countLines(files ...gitrepo.File) (added, deleted int) {
 	for _, file := range files {
 		for _, hunk := range file.Hunks {

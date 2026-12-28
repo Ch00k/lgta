@@ -148,7 +148,7 @@ func TestReviewIsKept(t *testing.T) {
 }
 
 // TestSavedForComparison reviews a pull request with the real pipeline and looks at what the database has beyond what the
-// commands show. The finding is below the minimum severity, and the judge fails.
+// commands show. The finding is below the minimum severity.
 func TestSavedForComparison(t *testing.T) {
 	configPath, address := setUpReview(t)
 
