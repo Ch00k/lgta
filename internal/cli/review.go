@@ -331,7 +331,7 @@ func runReview(
 		return finishedReview{}, err
 	}
 
-	if _, err := chosen.file.PickReviewers(flags.reviewers); err != nil {
+	if _, err := chosen.file.PickReviewers(flags.reviewers, flags.base != ""); err != nil {
 		return finishedReview{}, misuseError{err}
 	}
 
@@ -471,7 +471,7 @@ func newOperation(history *recorder, found foundChange, dataDir string) *coordin
 		Client: found.client, Token: found.token, Rounds: found.file.Review.Rounds, DataDir: dataDir,
 		Store: history.store, Progress: history.progress, Record: history.record,
 		SetUp: func(ctx context.Context, names []string) (*review.Pipeline, error) {
-			return newPipeline(ctx, found.file, history, names)
+			return newPipeline(ctx, found.file, history, names, false)
 		},
 	}
 }
@@ -487,7 +487,7 @@ func reviewBranch(
 	dir, name := local.Describe(ctx)
 	history.log.SetSubject(name)
 
-	pipeline, err := newPipeline(ctx, chosen.file, history, flags.reviewers)
+	pipeline, err := newPipeline(ctx, chosen.file, history, flags.reviewers, true)
 	if err != nil {
 		return nil, err
 	}
@@ -510,15 +510,16 @@ func reviewBranch(
 	})
 }
 
-// newPipeline returns a pipeline with the reviewers of these names, or the default ones without names. It writes its
-// progress where the history does.
+// newPipeline returns a pipeline with the reviewers of these names, or the default ones without names, for a local branch
+// or for a change on a forge. It writes its progress where the history does.
 func newPipeline(
 	ctx context.Context,
 	cfg *config.Config,
 	history *recorder,
 	names []string,
+	isLocal bool,
 ) (*review.Pipeline, error) {
-	reviewers, err := cfg.PickReviewers(names)
+	reviewers, err := cfg.PickReviewers(names, isLocal)
 	if err != nil {
 		return nil, err
 	}

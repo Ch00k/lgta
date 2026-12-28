@@ -341,7 +341,7 @@ func (s *scene) machineIn(dir string) *machine {
 		poll: 20 * time.Millisecond, retry: time.Millisecond,
 		SetUp: func(_ context.Context, names []string) (*review.Pipeline, error) {
 			if slices.Contains(names, "nobody") {
-				return nil, &config.UnknownReviewerError{Name: "nobody", Known: []string{"first"}}
+				return nil, &config.PickError{Message: `there is no reviewer "nobody"; use "first"`}
 			}
 
 			m.picked = names

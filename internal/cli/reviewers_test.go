@@ -27,6 +27,7 @@ model = "gpt"
 effort = "high"
 use_for = "changes to login"
 focus = "security"
+local_only = true
 
 [reviewers.checker]
 agent = "claude"
@@ -74,7 +75,7 @@ func TestReviewers(t *testing.T) {
 	path := writeReviewersConfig(t, reviewersConfig)
 
 	want := config.Name(path) + `:
-  audit: codex, gpt, high
+  audit: codex, gpt, high (local branches only)
     use for: changes to login
     focus: security
   claude: claude, opus (default)
@@ -93,23 +94,25 @@ func TestReviewers(t *testing.T) {
 			"profile": config.Name(
 				path,
 			),
-			"name":    "audit",
-			"default": false,
-			"agent":   "codex",
-			"model":   "gpt",
-			"effort":  "high",
-			"use_for": "changes to login",
-			"focus":   "security",
+			"name":       "audit",
+			"default":    false,
+			"agent":      "codex",
+			"model":      "gpt",
+			"effort":     "high",
+			"use_for":    "changes to login",
+			"focus":      "security",
+			"local_only": true,
 		},
 		{
-			"profile": config.Name(path),
-			"name":    "claude",
-			"default": true,
-			"agent":   "claude",
-			"model":   "opus",
-			"effort":  nil,
-			"use_for": nil,
-			"focus":   nil,
+			"profile":    config.Name(path),
+			"name":       "claude",
+			"default":    true,
+			"agent":      "claude",
+			"model":      "opus",
+			"effort":     nil,
+			"use_for":    nil,
+			"focus":      nil,
+			"local_only": false,
 		},
 	}
 	if !reflect.DeepEqual(got, wantJSON) {

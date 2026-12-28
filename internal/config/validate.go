@@ -218,6 +218,8 @@ func (c *Config) validateReview(found *problems) {
 		found.add("review.judge", "missing; name the reviewer that checks the findings: %s", oneOf(names))
 	} else if c.Reviewers[c.Review.Judge] == nil {
 		found.add("review.judge", "there is no reviewer %q; use %s", c.Review.Judge, oneOf(names))
+	} else if c.Reviewers[c.Review.Judge].LocalOnly {
+		found.add("review.judge", localOnlyProblem, c.Review.Judge)
 	}
 
 	if c.Review.Rounds < 1 {
@@ -246,6 +248,8 @@ func (c *Config) validateReview(found *problems) {
 	}
 }
 
+const localOnlyProblem = "%q has local_only, but would run on pull requests too; name another one"
+
 func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 	const key = "review.reviewers"
 
@@ -265,6 +269,8 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 			return
 		case slices.Contains(c.Review.Reviewers[:i], name):
 			found.add(key, "%q is there twice", name)
+		case r.LocalOnly:
+			found.add(key, localOnlyProblem, name)
 		}
 
 		general = general || r.Focus == ""

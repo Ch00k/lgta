@@ -46,7 +46,8 @@ Then pick reviewers:
 | Security, concurrency, data migration, public API | The strongest, and those whose `focus` fits        |
 
 Strength is the `model` first, then the `effort`. The `use_for` of a reviewer comes before this table. A reviewer with a
-`focus` looks for nothing else, so if you pick only such ones, the defaults run too.
+`focus` looks for nothing else, so if you pick only such ones, the defaults run too. Pick one with `local_only` true only
+for [a review without a pull request](#review-a-branch-without-a-pull-request).
 
 ## Review a pull request or merge request
 
