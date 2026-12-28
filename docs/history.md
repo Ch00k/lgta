@@ -35,7 +35,8 @@ To compare reviewers and settings later, the file also has what no command shows
   report it, and pi only names the requested model with some providers.
 - the version of lgta
 - the lines that the change adds and removes, and those that the reviewers got. In a review of what is new, the
-  latter count from the last review. Files that lgta leaves out do not count.
+  latter count from the last review, but a file counts as a whole if lgta cannot tell what is new in it. Files that lgta
+  leaves out do not count.
 - the findings below `min_severity`
 
 The cache in `~/.cache/lgta` has a clone of each repository. A review removes the clones that no review has used for 30
