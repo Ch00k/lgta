@@ -278,7 +278,7 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 			found.add(key, localOnlyProblem, name, oneOf(names))
 		}
 
-		general = general || r.Focus == ""
+		general = general || (r.Focus == "" && !r.LocalOnly)
 	}
 
 	if !general {

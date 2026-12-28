@@ -397,7 +397,8 @@ func TestLoadValidates(t *testing.T) {
 		{"default twice", strings.Replace(valid, `["claude"]`, `["claude", "claude"]`, 1), `"claude" is there twice`},
 		{
 			"default for local branches",
-			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "opus"`, "model = \"opus\"\nlocal_only = true").
+			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "opus"`, "model = \"opus\"\nlocal_only = true",
+				`focus = "security"`, "", `["claude"]`, `["claude", "security"]`).
 				Replace(valid),
 			`review.reviewers: "claude" has local_only, but would run on pull requests too; use "security"`,
 		},
