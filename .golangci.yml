@@ -1,0 +1,34 @@
+version: "2"
+run:
+  build-tags:
+    - integration
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - noctx
+    - unconvert
+    - unparam
+  settings:
+    gosec:
+      excludes:
+        - G204 # running git, docker and the configured secret commands is what the program does
+    staticcheck:
+      checks:
+        - all
+  exclusions:
+    rules:
+      # Tests contain made-up credentials.
+      - path: _test\.go
+        linters: [gosec]
+        text: G101
+formatters:
+  enable:
+    - gofumpt
+    - golines
+  settings:
+    golines:
+      max-len: 120
+      tab-len: 4

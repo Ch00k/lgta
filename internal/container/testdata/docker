@@ -1,0 +1,36 @@
+#!/bin/sh
+# Stands in for the docker command. It keeps its state in $FAKE_DOCKER, where tests put scripts that replace the default
+# behaviour of a command: start.sh, info.sh and so on, and proxy.sh for starting a proxy.
+cd "$FAKE_DOCKER" || exit 99
+# One write for the whole line, because several commands can run at the same time.
+printf '%s\n' "$(printf '%s' "$*" | tr '\n' ' ')" >>calls
+
+command=$1
+case "$*" in
+"start "*-proxy) command=proxy ;; # which runs until its input closes
+esac
+
+if [ -e "$command.sh" ]; then
+	. "./$command.sh"
+fi
+
+case "$command $2" in
+info*) echo '["name=seccomp,profile=builtin"]' ;;
+"image inspect")
+	for tag; do :; done
+	[ -e "images/$tag" ] || { echo "Error response from daemon: No such image: $tag" >&2; exit 1; }
+	;;
+"image ls") ls images ;;
+"image rm") rm "images/$3" ;;
+build*)
+	cat >dockerfile
+	sleep 0.3
+	touch "images/$3"
+	;;
+proxy*)
+	echo '{"ready": true}'
+	cat
+	;;
+create*) env >environment ;;
+kill*) touch killed ;;
+esac

@@ -1,0 +1,17 @@
+# lgta may review every repository that the token reaches. To limit that, add repositories = ["owner/*"].
+[forges.github]
+type = "github"
+token_file = "personal-github-token"
+
+# "lgta login claude" creates the token, which is valid for a year. The model can be any that "claude --model" takes.
+[reviewers.claude]
+agent = "claude"
+auth = "subscription"
+token_file = "personal-claude-token"
+model = "opus"
+effort = "high"
+
+# The reviewers of a change that does not name others. The judge checks their findings.
+[review]
+reviewers = ["claude"]
+judge = "claude"

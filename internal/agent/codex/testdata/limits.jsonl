@@ -1,0 +1,5 @@
+{"method":"configWarning","params":{"summary":"A setting is deprecated"}}
+{"id":1,"result":{"userAgent":"lgta/0.180.0","codexHome":"/codex","platformFamily":"unix","platformOs":"linux"}}
+{"id":2,"method":"attestation/generate","params":{}}
+{"method":"account/updated","params":{"authMode":"chatgpt","planType":"plus"}}
+{"id":2,"result":{"ordinaryUsageAllowed":true,"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1798110600},"secondary":{"usedPercent":7,"windowDurationMins":10080,"resetsAt":1798196400},"credits":null,"planType":"plus"}}}

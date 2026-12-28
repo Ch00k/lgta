@@ -1,0 +1,111 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kept", "dropped", "earlier"],
+  "properties": {
+    "kept": {
+      "type": "array",
+      "description": "The defects that the author should see, one entry for each defect.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["ids", "file", "start_line", "end_line", "side", "severity", "title", "body", "suggestion"],
+        "properties": {
+          "ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of all findings that describe this defect. Never empty."
+          },
+          "file": {
+            "type": "string",
+            "description": "Path of the file, relative to the root of the repository."
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "First line the finding is about, counted from 1."
+          },
+          "end_line": {
+            "type": "integer",
+            "description": "Last line the finding is about. The same as start_line for a single line."
+          },
+          "side": {
+            "type": "string",
+            "enum": ["new", "old"],
+            "description": "Which version of the file the lines are counted in: new for the code after the change, old only for lines that the change deletes."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "major", "minor"],
+            "description": "critical: data loss, a security hole or an outage. major: wrong behaviour that users will meet. minor: any other real defect."
+          },
+          "title": {
+            "type": "string",
+            "description": "The defect in one short line."
+          },
+          "body": {
+            "type": "string",
+            "description": "What goes wrong, when, and how to fix it. Markdown."
+          },
+          "suggestion": {
+            "type": ["string", "null"],
+            "description": "The exact text that replaces start_line to end_line in the new version, when the fix is small and certain. An empty string deletes the lines. Otherwise null."
+          }
+        }
+      }
+    },
+    "dropped": {
+      "type": "array",
+      "description": "The findings that the author should not see.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "reason", "kind", "thread"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The id of the finding."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The evidence in one or two sentences, with the file and line where it is."
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["disproved", "not_a_defect", "already_raised"],
+            "description": "disproved: the code does not behave as the finding says. not_a_defect: it does, but a review does not report this. already_raised: a thread raises or settles the same defect."
+          },
+          "thread": {
+            "type": ["string", "null"],
+            "description": "For already_raised, the id of the thread. Otherwise null."
+          }
+        }
+      }
+    },
+    "earlier": {
+      "type": "array",
+      "description": "One entry for each thread that is marked as an earlier finding. Empty when there are none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["thread", "reason", "state"],
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "The id of the thread."
+          },
+          "reason": {
+            "type": "string",
+            "description": "What the code shows now, in one sentence."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["open", "fixed", "answered"],
+            "description": "fixed: the defect was there, and the code shows that it is gone. answered: a member's reply settles it, because the code is meant to be as it is or the finding was wrong. open: anything else."
+          }
+        }
+      }
+    }
+  }
+}

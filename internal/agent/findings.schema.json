@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["findings"],
+  "properties": {
+    "findings": {
+      "type": "array",
+      "description": "The defects found. Empty when there are none.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "start_line", "end_line", "side", "severity", "title", "body", "suggestion"],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Path of the file, relative to the root of the repository."
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "First line the finding is about, counted from 1."
+          },
+          "end_line": {
+            "type": "integer",
+            "description": "Last line the finding is about. The same as start_line for a single line."
+          },
+          "side": {
+            "type": "string",
+            "enum": ["new", "old"],
+            "description": "Which version of the file the lines are counted in: new for the code after the change, old only for lines that the change deletes."
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["critical", "major", "minor"],
+            "description": "critical: data loss, a security hole or an outage. major: wrong behaviour that users will meet. minor: any other real defect."
+          },
+          "title": {
+            "type": "string",
+            "description": "The defect in one short line."
+          },
+          "body": {
+            "type": "string",
+            "description": "What goes wrong, when, and how to fix it. Markdown."
+          },
+          "suggestion": {
+            "type": ["string", "null"],
+            "description": "The exact text that replaces start_line to end_line in the new version, when the fix is small and certain. An empty string deletes the lines. Otherwise null."
+          }
+        }
+      }
+    }
+  }
+}

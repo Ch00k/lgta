@@ -1,0 +1,28 @@
+# "lgta update" and install.sh rely on the names of the files. See docs/development.md.
+version: 2
+
+builds:
+  - env: [CGO_ENABLED=0]
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-X main.version={{ .Tag }}"]
+
+archives:
+  - formats: [binary]
+    name_template: "lgta_{{ .Tag }}_{{ .Os }}_{{ .Arch }}"
+
+checksum:
+  name_template: checksums.txt
+
+signs:
+  - artifacts: checksum
+    signature: "${artifact}.sig"
+    cmd: openssl
+    args: [pkeyutl, -sign, -rawin, -inkey, "{{ .Env.SIGNING_KEY_FILE }}", -in, "${artifact}", -out, "${signature}"]
+
+changelog:
+  use: github-native
+
+release:
+  prerelease: auto

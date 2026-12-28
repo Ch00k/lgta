@@ -1,0 +1,63 @@
+#!/bin/sh
+# Stands in for Codex in a container. It checks what it gets, renews the login the way Codex does, and answers in the
+# documented form.
+fail() {
+	echo "Error: $1" >&2
+	exit 1
+}
+
+renew() {
+	sed "s/$1-1/$1-2/g" "$CODEX_HOME/auth.json" >"$CODEX_HOME/.auth-new" &&
+		mv "$CODEX_HOME/.auth-new" "$CODEX_HOME/auth.json"
+}
+
+case "$1" in
+exec)
+	[ "$(cat)" = "the prompt" ] || fail "no prompt"
+	[ "$(cat /tmp/answer.schema.json)" = '{"type": "object"}' ] || fail "no schema"
+	[ "$(cat /inputs/file)" = "an input" ] || fail "no inputs"
+	(: >/checkout/new) 2>/dev/null && fail "the checkout is writable"
+	: >"$CODEX_SQLITE_HOME/database" || fail "no place for databases"
+
+	if [ -n "$CODEX_HOME" ]; then
+		renew refresh && renew access || fail "the login cannot be renewed"
+		# What a misled agent could leave behind.
+		mkdir -p "$CODEX_HOME/locked/inside" && chmod 0 "$CODEX_HOME/locked"
+		answer="a login"
+	else
+		[ -n "$CODEX_API_KEY" ] || fail "no credential"
+		answer="a key"
+	fi
+
+	case "$*" in
+	*"--model slow "*)
+		echo '{"type":"turn.started"}'
+		trap 'exit 130' INT
+		sleep 60 &
+		wait
+		;;
+	esac
+
+	cat <<-EOF
+		{"type":"item.completed","item":{"type":"agent_message","text":"{\"answer\":\"$answer, $(sed 's/.*"\(access-[^"]*\)".*/\1/' "$CODEX_HOME/auth.json" 2>/dev/null)\"}"}}
+		{"type":"turn.completed","usage":{"input_tokens":3,"cached_input_tokens":1,"cache_write_input_tokens":0,"output_tokens":5}}
+	EOF
+	;;
+app-server)
+	while read -r line; do
+		case "$line" in
+		*'"method":"account/rateLimits/read"'*)
+			# The answer takes a while, and the server does not give it once its input has ended.
+			(sleep 0.5 && echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1798110600}}}}') &
+			;;
+		esac
+	done
+	kill $!
+	;;
+login)
+	printf 'Open this link\n   \033[94mhttps://auth.openai.com/codex/device\033[0m\n'
+	cp "$(dirname "$0")/auth.json" "$CODEX_HOME/auth.json" || fail "the login cannot be saved"
+	echo "Successfully logged in" >&2
+	;;
+*) fail "unexpected arguments: $*" ;;
+esac
