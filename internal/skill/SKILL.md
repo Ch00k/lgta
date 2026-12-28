@@ -84,10 +84,13 @@ Strength is the `model` first, then the `effort`. The `use_for` of a reviewer co
    waits until the push shows. Every review uses up a round, see `rounds_used` and `rounds_allowed`. After replies alone
    there is nothing new to review.
 
-5. When no finding is left to fix, or no round, no other review follows. So
-   [resolve](#reply-in-a-thread-or-resolve-it) the open threads of findings that you fixed, or that a reply rejects with a
-   reason. Leave a thread open if it waits for a decision of the user, or if the last review found it still open after your
-   last fix or reply there (`settled` is false).
+5. When no finding is left to fix, or no round, no other review follows. So read the threads again with
+   `lgta show <url> --json`, and [resolve](#reply-in-a-thread-or-resolve-it) the open ones of findings that you fixed, or
+   that a reply rejects with a reason. Leave a thread open if
+
+   - it waits for a decision of the user.
+   - it is in `earlier_findings` with a `settled` that is not true, and you have not fixed it or replied since that review.
+   - somebody outside the project wrote there (`thread.has_comments_of_others`), whose comment `replies` does not show.
 
 6. Tell the user
 
@@ -158,8 +161,8 @@ Commit and repeat, at most three reviews in all.
 - An error that lgta may not review this repository, or that no profile or several fit: stop and tell the user. Do
   not change `repositories` and do not add `--profile` unless the user asks. If the change belongs to another profile
   than your clone, run the command in the message, which has the address of the change.
-- Exit code 3: all rounds are used. Go on with step 5 above. The message names ways to get another review, but they are
-  for the user.
+- Exit code 3: all rounds are used. If the user opened the change, go on with step 5 above. The message names ways to get
+  another review, but they are for the user.
 - Never get one more review by raising `rounds` or another limit, by changing reviewers, with `--dry-run`, or with a
   comment `lgta: review`. Only the user decides that.
 - There is no profile: ask the user to run `lgta init` in a terminal of their own.
