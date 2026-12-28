@@ -47,8 +47,17 @@ app-server)
 	while read -r line; do
 		case "$line" in
 		*'"method":"account/rateLimits/read"'*)
-			# The answer takes a while, and the server does not give it once its input has ended.
-			(sleep 0.5 && echo '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1798110600}}}}') &
+			# The answer takes a while, and the server does not give it once its input has ended. OpenAI no longer accepts
+			# the first login.
+			if grep -q access-1 "$CODEX_HOME/auth.json"; then
+				answer='"error":{"message":"failed to fetch codex rate limits: GET https://x failed: 401 Unauthorized; "}'
+			else
+				answer='"result":{"rateLimits":{"primary":{"usedPercent":42,"windowDurationMins":300,"resetsAt":1798110600}}}'
+			fi
+			(sleep 0.5 && echo "{\"id\":2,$answer}") &
+			;;
+		*'"method":"account/read"'*)
+			(sleep 0.5 && renew refresh && renew access && echo '{"id":3,"result":{}}') &
 			;;
 		esac
 	done

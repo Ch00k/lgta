@@ -124,6 +124,27 @@ func TestKeyInContainer(t *testing.T) {
 	}
 }
 
+// TestRejectedInContainer asks for the limits with a login that OpenAI no longer accepts, and checks that the renewed one
+// is used and kept.
+func TestRejectedInContainer(t *testing.T) {
+	login := newLogin(t)
+
+	c, err := New(newFakeCodex(t), Options{Model: "m", Auth: agent.AuthSubscription, Login: login})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	limits, err := c.Limits(t.Context())
+	if err != nil || len(limits) != 1 || limits[0].UsedPercent != 42 {
+		t.Errorf("got limits %+v, %v", limits, err)
+	}
+
+	if kept, err := login.read(); err != nil ||
+		kept.token("refresh_token") != newCredentials(t, "2").token("refresh_token") {
+		t.Errorf("the renewed login is not kept: %v", err)
+	}
+}
+
 // TestTimeoutInContainer stops a run that takes too long and checks that the login it renewed is kept.
 func TestTimeoutInContainer(t *testing.T) {
 	login := newLogin(t)
