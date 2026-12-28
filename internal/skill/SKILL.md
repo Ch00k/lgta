@@ -84,15 +84,16 @@ Strength is the `model` first, then the `effort`. The `use_for` of a reviewer co
    waits until the push shows. Every review uses up a round, see `rounds_used` and `rounds_allowed`. After replies alone
    there is nothing new to review.
 
-5. When no finding is left to fix, or no round, no other review follows. So [resolve](#reply-in-a-thread-or-resolve-it)
-   the threads that are still open although you fixed the finding, or a reply says why it is wrong or intended. Leave
-   those open that wait for a decision of the user, and those that the last review still found open after that fix or
-   reply (in `earlier_findings` with `settled` false), unless you have fixed them since.
+5. When no finding is left to fix, or no round, no other review follows. So
+   [resolve](#reply-in-a-thread-or-resolve-it) the open threads of findings that you fixed, or that a reply rejects with a
+   reason. Leave a thread open if it waits for a decision of the user, or if the last review found it still open after your
+   last fix or reply there (`settled` is false).
 
 6. Tell the user
 
    - which findings are open and why,
-   - which findings you rejected and why, and which fixes no review has checked, because closed threads do not show it,
+   - which findings you rejected and why,
+   - what was pushed after the last review, and which findings that fixes: nothing has checked it,
    - what was not reviewed: `skipped`, `left_out`, and an `error` in `reviewers` or `judge`.
 
 ### Reply in a thread or resolve it
