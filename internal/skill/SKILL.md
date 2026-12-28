@@ -84,12 +84,14 @@ Strength is the `model` first, then the `effort`. The `use_for` of a reviewer co
    waits until the push shows. Every review uses up a round, see `rounds_used` and `rounds_allowed`. After replies alone
    there is nothing new to review.
 
-5. When no finding is left to fix, or no round, no other review follows. So read the threads again with
-   `lgta show <url> --json`, handle new replies as in step 3, and [resolve](#reply-in-a-thread-or-resolve-it) the open
-   threads of findings that you fixed, or that a reply rejects with a reason. Leave a thread open if
+5. When no finding is left to fix, or no round, read the threads again with `lgta show <url> --json`. Handle new replies in
+   open threads as in step 3, also where `settled` is true. If you fix something for one, go back to step 4.
+
+   Otherwise no other review follows, so [resolve](#reply-in-a-thread-or-resolve-it) the open threads of findings that you
+   fixed, or that a reply rejects with a reason. Leave a thread open if
 
    - it waits for a decision of the user.
-   - it is in `earlier_findings` with a `settled` that is not true, and has had no fix and no reply since that review.
+   - it is in `earlier_findings` with a `settled` that is not true, and got no fix and no reason in a reply since then.
    - somebody outside the project wrote there (`thread.has_comments_of_others`), whose comment `replies` does not show.
 
 6. Tell the user
