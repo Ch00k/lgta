@@ -578,8 +578,14 @@ func TestReplies(t *testing.T) {
 
 	document := open.document()
 	if replies := document.Thread.Replies; len(replies) != 2 || replies[0].Body != "Intended." ||
-		replies[1].Author != "ada" || document.Settled != nil || *document.Body != "B." || document.StartLine != nil {
+		replies[1].Author != "ada" || document.Settled != nil || *document.Body != "B." || document.StartLine != nil ||
+		!document.Thread.HasCommentsOfOthers {
 		t.Errorf("got %+v", document)
+	}
+
+	posted.Thread.Comments = posted.Thread.Comments[:2]
+	if thread := showPosted(posted, nil).document().Thread; thread.HasCommentsOfOthers {
+		t.Errorf("without a stranger: got %+v", thread)
 	}
 
 	if document := settled.document(); !*document.Settled || document.Body != nil {

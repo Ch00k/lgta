@@ -766,11 +766,20 @@ func TestControlLines(t *testing.T) {
 	}
 }
 
-// TestResolveFixed reviews a push after a review with two findings, of which the judge finds the first one fixed. Its
-// thread is resolved after the review is up and before the last status, unless something speaks against it. The review
-// counts in any case.
-func TestResolveFixed(t *testing.T) {
-	const fixed = `{"thread": "T2", "reason": "Gone.", "state": "fixed"}, `
+// TestResolveSettled reviews a push after a review with two findings, of which the judge finds the first one fixed or
+// settled by a reply. Its thread is resolved after the review is up and before the last status, unless something speaks
+// against it. The review counts in any case.
+func TestResolveSettled(t *testing.T) {
+	const (
+		fixed    = `{"thread": "T2", "reason": "Gone.", "state": "fixed"}, `
+		answered = `{"thread": "T2", "reason": "On purpose.", "state": "answered"}, `
+		open     = `{"thread": "T2", "reason": "Still there.", "state": "open"}, `
+	)
+
+	reply := func(s *scene, comment forge.Comment) {
+		s.alter(func() { s.threads[1].Comments = append(slices.Clone(s.threads[1].Comments), comment) })
+	}
+	reason, stranger := forge.Comment{Member: true, Body: "On purpose."}, forge.Comment{Body: "Wait."}
 
 	tests := map[string]struct {
 		first    string // what the judge says about the first finding
@@ -781,18 +790,35 @@ func TestResolveFixed(t *testing.T) {
 	}{
 		"fixed": {
 			first:    fixed,
-			log:      "Resolved the thread of a fixed finding: https://example.com/7#2",
+			log:      "Resolved the thread of a settled finding: https://example.com/7#2",
 			resolved: true,
 		},
-		"answered":  {first: `{"thread": "T2", "reason": "On purpose.", "state": "answered"}, `},
-		"no answer": {},
-		"dry run":   {first: fixed, dryRun: true},
+		"answered": {
+			first:    answered,
+			prepare:  func(s *scene, _ func()) { reply(s, reason) },
+			log:      "Resolved the thread of a settled finding: https://example.com/7#2",
+			resolved: true,
+		},
+		"answered without a reply": {first: answered},
+		"answered, with a comment of a stranger": {first: answered, prepare: func(s *scene, _ func()) {
+			reply(s, stranger)
+			reply(s, reason)
+		}},
+		"answered, and again while the review runs": {first: answered, prepare: func(s *scene, _ func()) {
+			reply(s, reason)
+			s.before["Post"] = func() { reply(s, forge.Comment{Member: true, Body: "No, a mistake."}) }
+		}},
+		"answered, and pushed while the review runs": {
+			first: answered, log: "was pushed meanwhile", prepare: func(s *scene, _ func()) {
+				reply(s, reason)
+				s.before["Post"] = func() { s.push("d\n") }
+			},
+		},
+		"open in spite of a reply": {first: open, prepare: func(s *scene, _ func()) { reply(s, reason) }},
+		"no answer":                {},
+		"dry run":                  {first: fixed, dryRun: true},
 		"answered while the review runs": {first: fixed, prepare: func(s *scene, _ func()) {
-			s.before["Post"] = func() {
-				s.alter(func() {
-					s.threads[1].Comments = append(slices.Clone(s.threads[1].Comments), forge.Comment{Body: "Wait."})
-				})
-			}
+			s.before["Post"] = func() { reply(s, stranger) }
 		}},
 		"pushed while the review runs": {first: fixed, log: "was pushed meanwhile", prepare: func(s *scene, _ func()) {
 			s.before["Post"] = func() { s.push("d\n") }

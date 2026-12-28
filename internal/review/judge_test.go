@@ -339,7 +339,7 @@ func TestEarlierState(t *testing.T) {
 	}
 }
 
-// TestToResolve checks that only the unchanged open thread of a fixed finding can be resolved.
+// TestToResolve checks that only the unchanged open thread of a finding that is fixed or settled by a reply can be resolved.
 func TestToResolve(t *testing.T) {
 	finding := func(id string, replies ...string) forge.Thread {
 		thread := forge.Thread{ID: id, Comments: []forge.Comment{{Own: true, Body: findingMarker(1) + "\n\nA"}}}
@@ -349,7 +349,7 @@ func TestToResolve(t *testing.T) {
 
 		return thread
 	}
-	fixed := []OpenThread{{ID: "a"}}
+	fixed, settled := []OpenThread{{ID: "a"}}, []OpenThread{{ID: "a"}}
 	resolved, foreign, comment, stranger := finding("a"), finding("a"), finding("a"), finding("a", "Not for me.")
 	resolved.Resolved = true
 	plain := finding("a")
@@ -357,27 +357,42 @@ func TestToResolve(t *testing.T) {
 	foreign.Comments[0].Own = false
 	comment.Comments[0].Body = "Not a finding."
 	stranger.Comments[1].Member = false
+	mixed := finding("a", "On purpose.", "Not for me.")
+	mixed.Comments[2].Member = false
+	own := finding("a", "On purpose.")
+	own.Comments[1].Own, own.Comments[1].Member = true, false
 
 	tests := map[string]struct {
-		fixed       []OpenThread
-		judged, now forge.Thread
-		want        int
+		fixed, answered []OpenThread
+		judged, now     forge.Thread
+		want            int
 	}{
-		"fixed":                {fixed, finding("a", "Done."), finding("a", "Done."), 1},
-		"not fixed":            {[]OpenThread{{ID: "b"}}, finding("a"), finding("a"), 0},
-		"in a summary":         {[]OpenThread{{ID: "a", Number: 1}}, finding("a"), finding("a"), 0},
-		"answered since":       {fixed, finding("a"), finding("a", "Wait."), 0},
-		"edited since":         {fixed, finding("a", "Done."), finding("a", "Wait."), 0},
-		"resolved since":       {fixed, finding("a"), resolved, 0},
-		"in a plain comment":   {fixed, plain, plain, 0},
-		"of somebody else":     {fixed, foreign, foreign, 0},
-		"answered by others":   {fixed, stranger, stranger, 0},
-		"without a finding":    {fixed, comment, comment, 0},
-		"unknown to the judge": {fixed, finding("b"), finding("a"), 0},
+		"fixed":                {fixed, nil, finding("a", "Done."), finding("a", "Done."), 1},
+		"not fixed":            {[]OpenThread{{ID: "b"}}, nil, finding("a"), finding("a"), 0},
+		"in a summary":         {[]OpenThread{{ID: "a", Number: 1}}, nil, finding("a"), finding("a"), 0},
+		"answered since":       {fixed, nil, finding("a"), finding("a", "Wait."), 0},
+		"edited since":         {fixed, nil, finding("a", "Done."), finding("a", "Wait."), 0},
+		"resolved since":       {fixed, nil, finding("a"), resolved, 0},
+		"in a plain comment":   {fixed, nil, plain, plain, 0},
+		"of somebody else":     {fixed, nil, foreign, foreign, 0},
+		"answered by others":   {fixed, nil, stranger, stranger, 0},
+		"without a finding":    {fixed, nil, comment, comment, 0},
+		"unknown to the judge": {fixed, nil, finding("b"), finding("a"), 0},
+
+		"settled by a member":           {nil, settled, finding("a", "On purpose."), finding("a", "On purpose."), 1},
+		"settled by the user":           {nil, settled, own, own, 1},
+		"settled without a reply":       {nil, settled, finding("a"), finding("a"), 0},
+		"settled in a summary":          {nil, []OpenThread{{ID: "a", Number: 1}}, own, own, 0},
+		"settled, with a stranger":      {nil, settled, mixed, mixed, 0},
+		"settled only by a stranger":    {nil, settled, stranger, stranger, 0},
+		"settled, and a stranger since": {nil, settled, finding("a", "On purpose."), mixed, 0},
+		"settled, and answered since": {
+			nil, settled, finding("a", "On purpose."), finding("a", "On purpose.", "No, a mistake."), 0,
+		},
 	}
 
 	for name, test := range tests {
-		report := &Report{Fixed: test.fixed, threads: []forge.Thread{test.judged}}
+		report := &Report{Fixed: test.fixed, Answered: test.answered, threads: []forge.Thread{test.judged}}
 		if got := report.ToResolve([]forge.Thread{test.now}); len(got) != test.want {
 			t.Errorf("%s: got %+v", name, got)
 		}

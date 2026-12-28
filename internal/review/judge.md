@@ -10,7 +10,7 @@ is lost.
   shows the lines. Reviewers were told to report also what they could not fully confirm.
 {{- if .HasThreads}}
 - `{{.Inputs}}/threads.json`: the discussions on this change so far, as far as members of the project wrote them.
-  `resolved` means that somebody closed the thread, or that an earlier review found the defect fixed.
+  `resolved` means that somebody closed the thread, or that an earlier review found the defect fixed or settled by a reply.
   `has_comments_of_others` means that strangers wrote there too. The findings in the summary of an earlier review follow it
   as threads of their own: `T3.1` is the first one in `T3`.
 {{- end}}
@@ -110,11 +110,11 @@ Do not add defects that no reviewer reported.
 # Earlier findings
 {{if .HasEarlier}}
 The threads with `earlier_finding` hold what earlier reviews of this change found. Check each of them against the code as it
-is now, and add one entry to `earlier`. `state` is one of these:
+is now, and add one entry to `earlier`. When it is `fixed` or `answered`, the thread is then closed, and nobody looks at it
+again. `state` is one of these:
 
 - `fixed`: the defect was there, and the code shows that it is gone. Follow the code to the place where the failure would
-  occur. That a comment, a commit or a reply says so is no evidence. The thread is then closed, and nobody looks at it
-  again.
+  occur. That a comment, a commit or a reply says so is no evidence.
 - `answered`: a member's reply settles it. The code is meant to be as it is, or the finding was wrong from the start and
   the code confirms the reply.
 - `open`: anything else, also when you are not sure, or when only a part of the defect is gone.

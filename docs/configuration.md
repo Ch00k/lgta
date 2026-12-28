@@ -72,7 +72,8 @@ A few things that `init` does not say:
 - Write access to "Commit statuses" is optional. It lets lgta show on the pull request that a review is running or
   finished, and keeps two machines from reviewing the same change at the same time.
 - Write access to "Contents" is optional. GitHub wants it from a fine-grained token before lgta can resolve the threads
-  of fixed findings. It also lets whoever has the token push code. Without it, these threads stay open.
+  of findings that are fixed or settled by a reply. It also lets whoever has the token push code. Without it, lgta leaves
+  these threads open.
 - To only print reviews, read access is enough, or on GitLab the scopes `read_api` and `read_repository`.
 - A fine-grained GitLab token also needs the permissions to read and create commit statuses, and your account at least
   the Developer role in the project. A GitLab of your own has to be version 17.0 or later.

@@ -72,6 +72,8 @@ type documentThread struct {
 	// InSummary says that the finding has no thread of its own, so the thread is that of the whole review.
 	InSummary bool            `json:"in_summary"`
 	Replies   []documentReply `json:"replies"`
+	// HasCommentsOfOthers says that people outside the project wrote there too, whose comments Replies leaves out.
+	HasCommentsOfOthers bool `json:"has_comments_of_others"`
 }
 
 type documentReply struct {
@@ -187,12 +189,14 @@ func (f shownFinding) document() documentFinding {
 	}
 
 	if f.posted != nil {
+		thread, replies := f.posted.Thread, f.replies()
 		d.Thread = &documentThread{
-			ID: f.posted.Thread.ID, URL: f.posted.Thread.URL, Resolved: f.posted.Thread.Resolved,
+			ID: thread.ID, URL: thread.URL, Resolved: thread.Resolved,
 			InSummary: f.posted.InSummary,
-			Replies: convert(f.replies(), func(reply forge.Comment) documentReply {
+			Replies: convert(replies, func(reply forge.Comment) documentReply {
 				return documentReply{Author: reply.Author, Body: reply.Body, Time: reply.CreatedAt}
 			}),
+			HasCommentsOfOthers: len(replies) < len(thread.Comments)-1,
 		}
 	}
 

@@ -327,7 +327,7 @@ func (t *turn) review(ctx context.Context) (*review.Report, error) {
 
 	// The new findings are up by now, and the last status is not: resolving the last thread can let a waiting merge go ahead.
 	if err == nil && rival == nil {
-		t.resolveFixed(ctx, report)
+		t.resolveSettled(ctx, report)
 	}
 
 	if status, ok := t.conclude(ctx, report, rival, err); ok {
@@ -454,9 +454,10 @@ func (t *turn) post(
 	return rival, nil
 }
 
-// resolveFixed resolves the threads of the earlier findings that a posted review found fixed, also after Ctrl-C. When that
-// fails, the review counts nevertheless: such a thread stays open, and the next review checks it again.
-func (t *turn) resolveFixed(ctx context.Context, report *review.Report) {
+// resolveSettled resolves the threads of the earlier findings that a posted review found fixed or settled by a reply, also
+// after Ctrl-C. When that fails, the review counts nevertheless: such a thread stays open, and the next review checks it
+// again.
+func (t *turn) resolveSettled(ctx context.Context, report *review.Report) {
 	if len(report.ToResolve(report.Threads())) == 0 {
 		return
 	}
@@ -464,33 +465,33 @@ func (t *turn) resolveFixed(ctx context.Context, report *review.Report) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), resolveTimeout)
 	defer cancel()
 
-	// Somebody can have pushed during the review and taken a fix back.
+	// Somebody can have pushed during the review, and taken a fix back or changed what a reply is about.
 	current, err := t.Client.Change(ctx, t.change.Repo, t.change.Number)
 	if err != nil {
-		t.log("The threads of fixed findings stay open, because the change cannot be read again: %v", err)
+		t.log("The threads of settled findings stay open, because the change cannot be read again: %v", err)
 		return
 	}
 
 	if current.HeadSHA != t.change.HeadSHA {
-		t.log("The threads of fixed findings stay open, because %.8s was pushed meanwhile", current.HeadSHA)
+		t.log("The threads of settled findings stay open, because %.8s was pushed meanwhile", current.HeadSHA)
 		return
 	}
 
 	// Posting can have taken long, and somebody can have answered since the judge read the threads.
 	threads, err := t.Client.Threads(ctx, t.change)
 	if err != nil {
-		t.log("The threads of fixed findings stay open, because the threads cannot be read again: %v", err)
+		t.log("The threads of settled findings stay open, because the threads cannot be read again: %v", err)
 		return
 	}
 
 	for _, thread := range report.ToResolve(threads) {
 		err := t.Client.Resolve(ctx, t.change, thread.ID)
 		if err == nil {
-			t.log("Resolved the thread of a fixed finding: %s", thread.URL)
+			t.log("Resolved the thread of a settled finding: %s", thread.URL)
 			continue
 		}
 
-		t.log("Could not resolve the thread of a fixed finding, %s: %v", thread.URL, err)
+		t.log("Could not resolve the thread of a settled finding, %s: %v", thread.URL, err)
 
 		// The others would fail too.
 		if errors.As(err, new(*forge.PermissionError)) || errors.As(err, new(*forge.RateLimitError)) ||

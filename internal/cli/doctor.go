@@ -549,7 +549,7 @@ func (d *doctor) checkPermissions(ctx context.Context, name string, client forge
 			effect = "; running reviews are not shown, and two machines can review the same change"
 		case forge.ActionResolveThreads:
 			state = checkWarning
-			effect = "; threads of fixed findings stay open"
+			effect = "; threads of settled findings stay open"
 		}
 
 		d.add(name, state, "token cannot %s: %s%s", verbs[permission.Action],

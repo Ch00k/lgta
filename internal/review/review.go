@@ -155,11 +155,9 @@ type Report struct {
 	Milder []Finding `json:"findings_below_min_severity"`
 	// StillOpen are the findings of earlier reviews that are neither resolved nor in Fixed or Answered.
 	StillOpen []OpenThread `json:"still_open"`
-	// Fixed are those whose defect the judge found gone from the code. Once the review is posted, their threads get resolved,
-	// see ToResolve.
-	Fixed []OpenThread `json:"fixed"`
-	// Answered are those that a member's reply settles. Their threads stay open, because closing a discussion is up to
-	// people.
+	// Fixed are those whose defect the judge found gone from the code, and Answered those that a member's reply settles. Once
+	// the review is posted, the threads of both get resolved, see ToResolve.
+	Fixed          []OpenThread `json:"fixed"`
 	Answered       []OpenThread `json:"answered"`
 	EarlierChecked bool         `json:"earlier_checked"`     // the judge has said that all of StillOpen are open
 	LastReview     *PastReview  `json:"last_review"`         // the one before this; nil without one
