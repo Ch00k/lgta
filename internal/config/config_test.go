@@ -492,6 +492,26 @@ func TestLoadReportsAllProblems(t *testing.T) {
 	}
 }
 
+// TestLoadReportsLocalDefault checks the advice when the only default reviewer is for local branches and no other one can
+// replace it.
+func TestLoadReportsLocalDefault(t *testing.T) {
+	_, err := load(t, strings.NewReplacer(`judge = "claude"`, `judge = "security"`,
+		`model = "opus"`, "model = \"opus\"\nlocal_only = true").Replace(valid))
+
+	var invalid *Error
+	if !errors.As(err, &invalid) {
+		t.Fatalf("got error %v", err)
+	}
+
+	want := []string{
+		`review.reviewers: "claude" has local_only, but would run on pull requests too; use "security"`,
+		"review.reviewers: add one without a focus and without local_only, because the others miss everything else",
+	}
+	if !slices.Equal(invalid.Problems, want) {
+		t.Errorf("got %q, want %q", invalid.Problems, want)
+	}
+}
+
 // TestPickReviewers checks the defaults, a pick by name, and that a reviewer with a focus never runs alone.
 func TestPickReviewers(t *testing.T) {
 	cfg := mustLoad(t, valid)

@@ -263,7 +263,7 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 		return
 	}
 
-	general := false
+	general, needed := false, "without a focus"
 
 	for i, name := range c.Review.Reviewers {
 		r := c.Reviewers[name]
@@ -276,13 +276,15 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 			found.add(key, "%q is there twice", name)
 		case r.LocalOnly:
 			found.add(key, localOnlyProblem, name, oneOf(names))
+
+			needed = "without a focus and without local_only"
 		}
 
 		general = general || (r.Focus == "" && !r.LocalOnly)
 	}
 
 	if !general {
-		found.add(key, "add one without a focus, because the others miss everything else")
+		found.add(key, "add one %s, because the others miss everything else", needed)
 	}
 }
 
