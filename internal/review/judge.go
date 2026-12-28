@@ -414,7 +414,7 @@ func (in judgeInput) sortEarlier(report *Report, judgement agent.Judgement) {
 }
 
 // earlierState returns what the judgement says about the earlier finding with this ID. Whatever is not clear counts as
-// open, because the thread of a fixed one gets resolved: no answer, several that differ, and a new finding that is dropped
+// open, because the thread of any other gets resolved: no answer, several that differ, and a new finding that is dropped
 // because this thread raises the same defect.
 func earlierState(judgement agent.Judgement, id string) agent.EarlierState {
 	var state agent.EarlierState

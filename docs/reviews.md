@@ -15,9 +15,10 @@ The review is printed, and posted on the pull request or merge request from your
 
 ## Follow-up reviews
 
-When a review finds in the code that a finding of lgta is fixed, it resolves the thread. A thread with a new comment or
-one of somebody outside the project stays open, and so does one in which a reply settles the finding: that one is yours
-to close. After the last round nothing checks a fix, so its thread stays open too.
+When a review finds that a finding of lgta is fixed in the code, or that a reply in its thread settles it, it resolves
+the thread. A thread with a new comment or one of somebody outside the project stays open. When no other review follows,
+as after the last round, nothing checks a fix or a reply, and lgta leaves the thread open. A coding agent with the
+[skill](#coding-agents) then closes it.
 
 A new review does not repeat what an open thread already says. If a finding is intended, reply in its thread with the
 reason, and later reviews leave it out. Only replies by members of the project and by you count. A resolved thread
@@ -138,8 +139,8 @@ lgta skill install
 ```
 
 This teaches the coding agents on your machine to have their changes reviewed: to pick reviewers, start the review, fix
-the findings or answer them, and tell you what is left. `lgta update` also updates the skill. After any other update of
-lgta, run the command again.
+the findings or answer them, close the threads at the end, and tell you what is left. `lgta update` also updates the
+skill. After any other update of lgta, run the command again.
 
 | Agent       | Where the skill goes    |
 | ----------- | ----------------------- |
@@ -147,7 +148,7 @@ lgta, run the command again.
 | Codex, pi   | `~/.agents/skills/lgta` |
 
 A skill of the same name that is not from lgta is left alone. `lgta` has to be in a directory of your `PATH`, and the
-agent needs `gh` or `glab` to answer findings.
+agent needs `gh` or `glab` to answer findings and to close threads.
 
 Coding agents start reviews in every repository that lgta may review and that you can push to. They pick from what
 `lgta reviewers <url>` lists for the repository. A judge that is not one of the default reviewers is listed only if it

@@ -284,25 +284,27 @@ func (r *Report) openHeading() string {
 	return "Unresolved from earlier reviews:"
 }
 
-// settled returns the earlier findings that are not open any more. The answered ones come first, because their threads stay
-// open: countOpen would count one that the end of a long list leaves out.
+// settled returns the earlier findings that are not open any more.
 func (r *Report) settled() []OpenThread { return slices.Concat(r.Answered, r.Fixed) }
 
 // ToResolve returns those of the threads now on the change that can be resolved, because the judge found the defect fixed
-// in the code. Each was started by a finding of lgta, is still open, and has exactly the comments that the judge read, which
-// are none of strangers. A finding in a summary has no thread of its own, and one in a plain comment cannot be resolved.
+// in the code or settled by a reply. Each was started by a finding of lgta, is still open, and has exactly the comments that
+// the judge read, which are none of strangers. A settled one needs a reply there, whatever the judge says. A finding in a
+// summary has no thread of its own, and one in a plain comment cannot be resolved.
 func (r *Report) ToResolve(now []forge.Thread) []forge.Thread {
 	var threads []forge.Thread
 
 	for _, thread := range now {
-		isIt := func(fixed OpenThread) bool { return fixed.ID == thread.ID && fixed.Number == 0 }
+		isIt := func(settled OpenThread) bool { return settled.ID == thread.ID && settled.Number == 0 }
+		isAnswered := len(thread.Comments) > 1 && slices.ContainsFunc(r.Answered, isIt)
 		isUnchanged := func(judged forge.Thread) bool {
 			return judged.ID == thread.ID && slices.EqualFunc(judged.Comments, thread.Comments, isSameComment)
 		}
 
 		isOfStranger := func(comment forge.Comment) bool { return !comment.Member && !comment.Own }
 
-		if IsFinding(thread) && !thread.Resolved && !thread.Unresolvable && slices.ContainsFunc(r.Fixed, isIt) &&
+		if IsFinding(thread) && !thread.Resolved && !thread.Unresolvable &&
+			(isAnswered || slices.ContainsFunc(r.Fixed, isIt)) &&
 			slices.ContainsFunc(r.threads, isUnchanged) && !slices.ContainsFunc(thread.Comments, isOfStranger) {
 			threads = append(threads, thread)
 		}

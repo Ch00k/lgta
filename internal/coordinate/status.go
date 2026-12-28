@@ -20,7 +20,7 @@ const (
 	claimAttempts = 3
 	// settleTimeout is for writing the last status, also after Ctrl-C.
 	settleTimeout = 30 * time.Second
-	// resolveTimeout is for resolving the threads of all fixed findings, also after Ctrl-C.
+	// resolveTimeout is for resolving the threads of all settled findings, also after Ctrl-C.
 	resolveTimeout = time.Minute
 )
 
