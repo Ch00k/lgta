@@ -85,11 +85,11 @@ Strength is the `model` first, then the `effort`. The `use_for` of a reviewer co
    there is nothing new to review.
 
 5. When no finding is left to fix, or no round, no other review follows. So read the threads again with
-   `lgta show <url> --json`, and [resolve](#reply-in-a-thread-or-resolve-it) the open ones of findings that you fixed, or
-   that a reply rejects with a reason. Leave a thread open if
+   `lgta show <url> --json`, handle new replies as in step 3, and [resolve](#reply-in-a-thread-or-resolve-it) the open
+   threads of findings that you fixed, or that a reply rejects with a reason. Leave a thread open if
 
    - it waits for a decision of the user.
-   - it is in `earlier_findings` with a `settled` that is not true, and you have not fixed it or replied since that review.
+   - it is in `earlier_findings` with a `settled` that is not true, and has had no fix and no reply since that review.
    - somebody outside the project wrote there (`thread.has_comments_of_others`), whose comment `replies` does not show.
 
 6. Tell the user
