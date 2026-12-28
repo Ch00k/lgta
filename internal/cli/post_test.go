@@ -35,6 +35,7 @@ esac
 // has the same pull request.
 type postingGitHub struct {
 	state    string
+	body     string // the description of the pull request
 	refuses  bool
 	onReview func()
 	reviewed string // the marker of an earlier review; can be empty
@@ -148,9 +149,9 @@ func (g *postingGitHub) serve(t *testing.T, dir string) string {
 	mux.HandleFunc("GET "+api, func(w http.ResponseWriter, _ *http.Request) { _, _ = fmt.Fprint(w, repo) })
 
 	pull := func(head string) string {
-		return fmt.Sprintf(`{"number": 7, "state": %q, "html_url": %q, "user": {"login": "octo"},
+		return fmt.Sprintf(`{"number": 7, "state": %q, "body": %q, "html_url": %q, "user": {"login": "octo"},
 			"head": {"ref": "work", "sha": %q, "repo": %s}, "base": {"ref": "main", "sha": %q, "repo": %s}}`,
-			g.state, server.URL+"/octo/app/pull/7", commit("work"), head, commit("main"), repo)
+			g.state, g.body, server.URL+"/octo/app/pull/7", commit("work"), head, commit("main"), repo)
 	}
 
 	for _, address := range []string{api, old} {

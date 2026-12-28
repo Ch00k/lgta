@@ -105,7 +105,7 @@ If the token may write commit statuses, the change shows one called `lgta`:
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Pending                           | A review is running                                                                                                                                    |
 | Success                           | The review is finished. The status counts the findings and links to the review                                                                         |
-| Failure                           | The review failed, or the description names a reviewer that does not exist                                                                             |
+| Failure                           | The review failed, or the description names a reviewer that does not exist or is only for local branches                                               |
 | Error (GitHub), canceled (GitLab) | There is no review, because it was stopped, a usage limit was reached, a login or API key was rejected, or the AI model was unavailable. Start another |
 
 Findings never make it red. After a rebase that leaves nothing to review, the new revision gets "Nothing new to review",

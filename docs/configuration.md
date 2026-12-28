@@ -153,6 +153,10 @@ focus = "security: input handling, permissions, secrets, dependencies"
 use_for = "changes to login, permissions, user input or dependencies"
 ```
 
+With `local_only = true`, a reviewer reviews only local branches: `lgta review --base` can use it, and a review of a pull
+request or merge request that names it fails. It cannot be a default reviewer or the judge, because those are for pull
+requests too.
+
 The examples below have all reviewers of a profile. Only the `[forges.<name>]` sections are left out.
 
 **Two subscriptions, no API costs.** Codex needs `lgta login codex` once.

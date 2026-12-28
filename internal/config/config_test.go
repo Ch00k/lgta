@@ -83,9 +83,10 @@ auth = "api-key"
 key_command = "op read op://dev/deepseek/key"
 model = "deepseek/v4"
 focus = "speed"
+local_only = true
 
 [review]
-reviewers = ["claude", "deepseek"]
+reviewers = ["claude"]
 judge = "claude"
 rounds = 5
 min_severity = "major"
@@ -115,10 +116,11 @@ reviewer_timeout = "1h30m"
 			"deepseek": {
 				Name: "deepseek", File: got.Path, Agent: agent.KindPi, Auth: agent.AuthAPIKey,
 				KeyCommand: "op read op://dev/deepseek/key", Model: "deepseek/v4", Focus: "speed",
+				LocalOnly: true,
 			},
 		},
 		Review: Review{
-			Reviewers: []string{"claude", "deepseek"}, Judge: "claude", Rounds: 5, MinSeverity: agent.SeverityMajor,
+			Reviewers: []string{"claude"}, Judge: "claude", Rounds: 5, MinSeverity: agent.SeverityMajor,
 			MaxUSDPerDay: 2.5, Max5HourPercent: 90, MaxWeeklyPercent: 60,
 			ReviewerTimeout: Duration{90 * time.Minute},
 		},
@@ -393,6 +395,25 @@ func TestLoadValidates(t *testing.T) {
 			`no reviewer "claud"; use "claude" or "security"`,
 		},
 		{"default twice", strings.Replace(valid, `["claude"]`, `["claude", "claude"]`, 1), `"claude" is there twice`},
+		{
+			"default for local branches",
+			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "opus"`, "model = \"opus\"\nlocal_only = true",
+				`focus = "security"`, "", `["claude"]`, `["claude", "security"]`).
+				Replace(valid),
+			`review.reviewers: "claude" has local_only, but would run on pull requests too; use "security"`,
+		},
+		{
+			"judge for local branches",
+			strings.NewReplacer(`judge = "claude"`, `judge = "security"`, `model = "gpt"`, "model = \"gpt\"\nlocal_only = true").
+				Replace(valid),
+			`review.judge: "security" has local_only, but would run on pull requests too; use "claude"`,
+		},
+		{
+			"all for local branches",
+			strings.NewReplacer(`model = "opus"`, "model = \"opus\"\nlocal_only = true", `model = "gpt"`,
+				"model = \"gpt\"\nlocal_only = true").Replace(valid),
+			"reviewers: all have local_only; add one without it",
+		},
 		{"only focused", strings.Replace(valid, `["claude"]`, `["security"]`, 1), "add one without a focus"},
 		{
 			"judge",
@@ -471,6 +492,26 @@ func TestLoadReportsAllProblems(t *testing.T) {
 	}
 }
 
+// TestLoadReportsLocalDefault checks the advice when the only default reviewer is for local branches and no other one can
+// replace it.
+func TestLoadReportsLocalDefault(t *testing.T) {
+	_, err := load(t, strings.NewReplacer(`judge = "claude"`, `judge = "security"`,
+		`model = "opus"`, "model = \"opus\"\nlocal_only = true").Replace(valid))
+
+	var invalid *Error
+	if !errors.As(err, &invalid) {
+		t.Fatalf("got error %v", err)
+	}
+
+	want := []string{
+		`review.reviewers: "claude" has local_only, but would run on pull requests too; use "security"`,
+		"review.reviewers: add one without a focus and without local_only, because the others miss everything else",
+	}
+	if !slices.Equal(invalid.Problems, want) {
+		t.Errorf("got %q, want %q", invalid.Problems, want)
+	}
+}
+
 // TestPickReviewers checks the defaults, a pick by name, and that a reviewer with a focus never runs alone.
 func TestPickReviewers(t *testing.T) {
 	cfg := mustLoad(t, valid)
@@ -483,7 +524,7 @@ func TestPickReviewers(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		picked, err := cfg.PickReviewers(test.names)
+		picked, err := cfg.PickReviewers(test.names, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -498,9 +539,29 @@ func TestPickReviewers(t *testing.T) {
 		}
 	}
 
-	_, err := cfg.PickReviewers([]string{"gpt"})
-	if err == nil || err.Error() != `there is no reviewer "gpt"; use "claude" or "security"` {
-		t.Errorf("unknown reviewer: got error %v", err)
+	local := &Reviewer{Name: "local", LocalOnly: true}
+	cfg.Reviewers["local"] = local
+
+	for _, test := range []struct {
+		isLocal bool
+		want    string
+	}{
+		{true, `there is no reviewer "gpt"; use "claude", "local" or "security"`},
+		{false, `there is no reviewer "gpt"; use "claude" or "security"`},
+	} {
+		if _, err := cfg.PickReviewers([]string{"gpt"}, test.isLocal); err == nil || err.Error() != test.want {
+			t.Errorf("unknown reviewer: got error %v, want %s", err, test.want)
+		}
+	}
+
+	picked, err := cfg.PickReviewers([]string{"local"}, true)
+	if err != nil || !slices.Equal(picked, []*Reviewer{local}) {
+		t.Errorf("local branch: got %v and error %v", picked, err)
+	}
+
+	_, err = cfg.PickReviewers([]string{"claude", "local"}, false)
+	if err == nil || err.Error() != `reviewer "local" is only for local branches (--base); pick another one` {
+		t.Errorf("change on a forge: got error %v", err)
 	}
 }
 

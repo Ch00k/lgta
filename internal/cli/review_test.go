@@ -689,6 +689,59 @@ repositories = [%s]
 	}
 }
 
+// TestLocalOnly checks that a reviewer with local_only reviews a branch, but no pull request, whoever names it.
+func TestLocalOnly(t *testing.T) {
+	github := &postingGitHub{state: "open"}
+	configPath, address := setUpReviewOn(t, github)
+
+	const refusal = `reviewer "deep" is only for local branches (--base); pick another one`
+
+	content, err := os.ReadFile(configPath) //nolint:gosec // the test's own file
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	content = append(content, `
+[reviewers.deep]
+agent = "claude"
+auth = "subscription"
+token_env = "CLAUDE_CODE_OAUTH_TOKEN"
+model = "opus"
+local_only = true
+`...)
+	if err := os.WriteFile(configPath, content, 0o600); err != nil { //nolint:gosec // the test's own file
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		name, args, body string
+		code             int
+		want             string
+	}{
+		// The fake judge fails, so a review that starts ends with that.
+		{"branch", "--base main --with deep", "", exitFailed, "Reviewing 1 file with deep\n"},
+		{"pull request", address + " --with deep", "", exitMisuse, refusal},
+		{"dry run", address + " --with deep --dry-run", "", exitMisuse, refusal},
+		{
+			"description", address, "lgta: reviewers=deep", exitFailed,
+			`the line "lgta: reviewers=" in the description: ` + refusal,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			github.body = test.body
+
+			var stdout, stderr bytes.Buffer
+
+			args := append([]string{"review", "--profile", configPath}, strings.Fields(test.args)...)
+
+			code := run(t.Context(), "", args, &stdout, &stderr)
+			if code != test.code || !strings.Contains(stderr.String(), test.want) {
+				t.Errorf("got exit code %d and\n%s", code, stderr.String())
+			}
+		})
+	}
+}
+
 // TestFilesWithoutReview checks list and show with several files: list has the rounds of the file that a review would use, and
 // show reads a change that "repositories" leaves out.
 func TestFilesWithoutReview(t *testing.T) {

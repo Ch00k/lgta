@@ -66,10 +66,11 @@ type Reviewer struct {
 	KeyFile      string     `toml:"key_file"`
 	KeyEnv       string     `toml:"key_env"`
 	KeyCommand   string     `toml:"key_command"`
-	Model        string     `toml:"model"`   // as the agent's own command line takes it
-	Effort       string     `toml:"effort"`  // likewise; empty leaves the choice to the agent
-	Focus        string     `toml:"focus"`   // what to look for; empty means everything
-	UseFor       string     `toml:"use_for"` // when to pick this reviewer, for the agents that do the picking
+	Model        string     `toml:"model"`      // as the agent's own command line takes it
+	Effort       string     `toml:"effort"`     // likewise; empty leaves the choice to the agent
+	Focus        string     `toml:"focus"`      // what to look for; empty means everything
+	UseFor       string     `toml:"use_for"`    // when to pick this reviewer, for the agents that do the picking
+	LocalOnly    bool       `toml:"local_only"` // never reviews a change on a forge
 }
 
 // Review holds the settings of every review.
@@ -263,19 +264,16 @@ func (c *Config) Sites() []forge.Site {
 	return sites
 }
 
-// UnknownReviewerError says that the profile has no reviewer of this name.
-type UnknownReviewerError struct {
-	Name  string
-	Known []string
+// PickError says why a reviewer cannot be picked.
+type PickError struct {
+	Message string
 }
 
-func (e *UnknownReviewerError) Error() string {
-	return fmt.Sprintf("there is no reviewer %q; use %s", e.Name, oneOf(e.Known))
-}
+func (e *PickError) Error() string { return e.Message }
 
 // PickReviewers returns the reviewers with these names, or the default ones when names is empty. If all of them have a
-// focus, the default ones are added, so that other problems are not missed.
-func (c *Config) PickReviewers(names []string) ([]*Reviewer, error) {
+// focus, the default ones are added, so that other problems are not missed. Only for a local branch can they be local_only.
+func (c *Config) PickReviewers(names []string, isLocal bool) ([]*Reviewer, error) {
 	if len(names) == 0 {
 		names = c.Review.Reviewers
 	}
@@ -286,7 +284,13 @@ func (c *Config) PickReviewers(names []string) ([]*Reviewer, error) {
 		for _, name := range names {
 			r, ok := c.Reviewers[name]
 			if !ok {
-				return &UnknownReviewerError{Name: name, Known: c.reviewerNames()}
+				return &PickError{fmt.Sprintf("there is no reviewer %q; use %s", name, oneOf(c.reviewerNames(isLocal)))}
+			}
+
+			if r.LocalOnly && !isLocal {
+				return &PickError{
+					fmt.Sprintf("reviewer %q is only for local branches (--base); pick another one", name),
+				}
 			}
 
 			if !slices.Contains(picked, r) {
@@ -310,6 +314,9 @@ func (c *Config) PickReviewers(names []string) ([]*Reviewer, error) {
 	return picked, nil
 }
 
-func (c *Config) reviewerNames() []string {
-	return slices.Sorted(maps.Keys(c.Reviewers))
+// reviewerNames returns the names of the reviewers for a local branch or for a change on a forge.
+func (c *Config) reviewerNames(isLocal bool) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(c.Reviewers)), func(name string) bool {
+		return c.Reviewers[name].LocalOnly && !isLocal
+	})
 }

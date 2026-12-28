@@ -24,7 +24,7 @@ type Operation struct {
 	Store    *store.Store // nil when it cannot be used; then a crashed review of this machine looks like one of another
 	Progress io.Writer    // gets one line at a time; several goroutines write to it
 	// SetUp returns a pipeline with the reviewers of these names, or with the default ones when there are none. For a name
-	// that the profile does not have, it fails with a *config.UnknownReviewerError.
+	// that it cannot use, it fails with a *config.PickError.
 	SetUp func(ctx context.Context, reviewers []string) (*review.Pipeline, error)
 	// Record calls run, which uses the pipeline, and keeps how the review went.
 	Record func(
@@ -285,8 +285,8 @@ func (t *turn) review(ctx context.Context) (*review.Report, error) {
 	}
 
 	if err := t.setUp(ctx); err != nil {
-		if unknown, ok := errors.AsType[*config.UnknownReviewerError](err); ok && !t.request.DryRun {
-			t.settle(ctx, forge.Status{State: forge.StatusFailure, Description: noReview + unknown.Error()})
+		if unusable, ok := errors.AsType[*config.PickError](err); ok && !t.request.DryRun {
+			t.settle(ctx, forge.Status{State: forge.StatusFailure, Description: noReview + unusable.Error()})
 		}
 
 		return nil, err
@@ -380,7 +380,7 @@ func (t *turn) setUp(ctx context.Context) error {
 	pipeline, err := t.SetUp(ctx, names)
 
 	switch {
-	case errors.As(err, new(*config.UnknownReviewerError)) && len(t.request.Reviewers) == 0:
+	case errors.As(err, new(*config.PickError)) && len(t.request.Reviewers) == 0:
 		return fmt.Errorf(`the line "lgta: reviewers=" in the description: %w`, err)
 	case err != nil:
 		return err

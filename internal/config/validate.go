@@ -73,7 +73,7 @@ func (c *Config) validate() []string {
 		c.Forges[name].validate(&found)
 	}
 
-	for _, name := range c.reviewerNames() {
+	for _, name := range c.reviewerNames(true) {
 		c.Reviewers[name].validate(&found)
 	}
 
@@ -206,9 +206,14 @@ func (r *Reviewer) validateModel(found *problems, section string) {
 }
 
 func (c *Config) validateReview(found *problems) {
-	names := c.reviewerNames()
-	if len(names) == 0 {
+	if len(c.Reviewers) == 0 {
 		found.add("reviewers", "none configured; add a [reviewers.<name>] section")
+		return
+	}
+
+	names := c.reviewerNames(false)
+	if len(names) == 0 {
+		found.add("reviewers", "all have local_only; add one without it, for pull requests and as the judge")
 		return
 	}
 
@@ -218,6 +223,8 @@ func (c *Config) validateReview(found *problems) {
 		found.add("review.judge", "missing; name the reviewer that checks the findings: %s", oneOf(names))
 	} else if c.Reviewers[c.Review.Judge] == nil {
 		found.add("review.judge", "there is no reviewer %q; use %s", c.Review.Judge, oneOf(names))
+	} else if c.Reviewers[c.Review.Judge].LocalOnly {
+		found.add("review.judge", localOnlyProblem, c.Review.Judge, oneOf(names))
 	}
 
 	if c.Review.Rounds < 1 {
@@ -246,6 +253,8 @@ func (c *Config) validateReview(found *problems) {
 	}
 }
 
+const localOnlyProblem = "%q has local_only, but would run on pull requests too; use %s"
+
 func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 	const key = "review.reviewers"
 
@@ -254,7 +263,7 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 		return
 	}
 
-	general := false
+	general, needed := false, "without a focus"
 
 	for i, name := range c.Review.Reviewers {
 		r := c.Reviewers[name]
@@ -265,13 +274,17 @@ func (c *Config) validateDefaultReviewers(found *problems, names []string) {
 			return
 		case slices.Contains(c.Review.Reviewers[:i], name):
 			found.add(key, "%q is there twice", name)
+		case r.LocalOnly:
+			found.add(key, localOnlyProblem, name, oneOf(names))
+
+			needed = "without a focus and without local_only"
 		}
 
-		general = general || r.Focus == ""
+		general = general || (r.Focus == "" && !r.LocalOnly)
 	}
 
 	if !general {
-		found.add(key, "add one without a focus, because the others miss everything else")
+		found.add(key, "add one %s, because the others miss everything else", needed)
 	}
 }
 

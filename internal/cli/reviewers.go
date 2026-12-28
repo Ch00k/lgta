@@ -24,6 +24,8 @@ type listedReviewer struct {
 	Effort  *string    `json:"effort"` // null leaves the choice to the agent
 	UseFor  *string    `json:"use_for"`
 	Focus   *string    `json:"focus"` // null means that it looks for everything
+	// LocalOnly says that it cannot be picked for a change on a forge.
+	LocalOnly bool `json:"local_only"`
 }
 
 func reviewersCommand(opts *options) *cobra.Command {
@@ -86,14 +88,15 @@ func listReviewers(file *config.Config) []listedReviewer {
 		}
 
 		listed = append(listed, listedReviewer{
-			Profile: file.Name,
-			Name:    name,
-			Default: isDefault,
-			Agent:   r.Agent,
-			Model:   r.Model,
-			Effort:  orNull(r.Effort),
-			UseFor:  orNull(r.UseFor),
-			Focus:   orNull(r.Focus),
+			Profile:   file.Name,
+			Name:      name,
+			Default:   isDefault,
+			Agent:     r.Agent,
+			Model:     r.Model,
+			Effort:    orNull(r.Effort),
+			UseFor:    orNull(r.UseFor),
+			Focus:     orNull(r.Focus),
+			LocalOnly: r.LocalOnly,
 		})
 	}
 
@@ -116,6 +119,10 @@ func formatReviewers(reviewers []listedReviewer) string {
 
 		if r.Default {
 			text.WriteString(" (default)")
+		}
+
+		if r.LocalOnly {
+			text.WriteString(" (local branches only)")
 		}
 
 		text.WriteString("\n")
