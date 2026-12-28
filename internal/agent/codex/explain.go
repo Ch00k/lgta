@@ -53,7 +53,7 @@ func (c *Codex) explain(out *stream, err error) error {
 // explainFailure recognises Codex's own texts, because it reports no kind of error with them.
 func (c *Codex) explainFailure(message string) error {
 	detail := agent.Excerpt(message)
-	message = limitsFailure.ReplaceAllString(message, "status $1")
+	message = withStatus(message)
 
 	switch {
 	case contains(message, "hit your usage limit"):
@@ -86,6 +86,9 @@ func (c *Codex) explainFailure(message string) error {
 		return fmt.Errorf("codex failed: %s", detail)
 	}
 }
+
+// withStatus leaves only the status of a failure to tell the limits.
+func withStatus(message string) string { return limitsFailure.ReplaceAllString(message, "status $1") }
 
 func isAboutLogin(message string) bool {
 	return contains(message, "not logged in", "token could not be refreshed", "status 401", "status: 401",

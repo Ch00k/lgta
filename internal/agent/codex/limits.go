@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/Ch00k/lgta/internal/agent"
@@ -19,14 +20,9 @@ const (
 	// These requests go to "codex app-server", one message per line.
 	startRequest = `{"id":1,"method":"initialize","params":{"clientInfo":{"name":"lgta","version":"1"}}}` + "\n" +
 		`{"method":"initialized"}` + "\n"
-	// limitsRequest asks for the limits, and for the account to know when the server is done with the login: it can renew
-	// it on its own when OpenAI rejects it.
-	limitsRequest = startRequest +
-		`{"id":2,"method":"account/rateLimits/read"}` + "\n" +
-		`{"id":3,"method":"account/read","params":{"refreshToken":false}}` + "\n"
+	limitsRequest = `{"id":2,"method":"account/rateLimits/read"}` + "\n"
 	// renewRequest renews the login. The answer comes once the new one is saved, and also when that failed.
-	renewRequest = startRequest +
-		`{"id":3,"method":"account/read","params":{"refreshToken":true}}` + "\n"
+	renewRequest = `{"id":3,"method":"account/read","params":{"refreshToken":true}}` + "\n"
 )
 
 // errAnswered ends the server once it has answered.
@@ -79,59 +75,23 @@ func (c *Codex) askLimits(ctx context.Context, access access) ([]agent.Limit, er
 	ctx, cancel := context.WithTimeout(ctx, agent.LimitsTimeout)
 	defer cancel()
 
-	limits, err := c.requestLimits(ctx, access)
+	input, requests := io.Pipe()
+	defer func() { _ = requests.Close() }()
 
-	if unavailable, ok := errors.AsType[*agent.UnavailableError](err); !ok || !unavailable.Rejected {
-		return limits, err
+	// Nothing reads a request any more once the server has ended, and Output may not wait for that.
+	send := func(request string) {
+		go func() { _, _ = io.WriteString(requests, request) }()
 	}
 
-	if c.askServer(ctx, access, renewRequest, func(answer serverAnswer) bool { return answer.ID == accountID }) != nil {
-		return nil, err // which says to sign in again
-	}
-
-	return c.requestLimits(ctx, access)
-}
-
-func (c *Codex) requestLimits(ctx context.Context, access access) ([]agent.Limit, error) {
 	var (
-		answer     serverAnswer
-		hasAccount bool
+		answer  serverAnswer
+		renewed bool
 	)
-
-	err := c.askServer(ctx, access, limitsRequest, func(message serverAnswer) bool {
-		if message.ID == accountID {
-			hasAccount = true
-		} else {
-			answer = message
-		}
-
-		// A login that OpenAI rejects may be renewed right now. Stopping the server then would lose the new one, and the
-		// old one works only once.
-		return answer.ID == limitsID && (answer.Error.Message == "" || hasAccount)
-	})
-
-	switch {
-	case answer.Error.Message != "":
-		return nil, c.explainFailure(answer.Error.Message)
-	case err != nil:
-		return nil, err
-	}
-
-	limits := answer.limits()
-	if len(limits) == 0 {
-		return nil, errors.New("codex did not report any")
-	}
-
-	return limits, nil
-}
-
-// askServer sends the request to a server of its own and passes on the answers until one is the last.
-func (c *Codex) askServer(ctx context.Context, access access, request string, isLast func(serverAnswer) bool) error {
-	var refused string
 
 	err := c.runner.Run(ctx, access.task(container.Task{
 		Command: append([]string{"codex", "app-server"}, settings...),
-		Stdin:   request,
+		Stdin:   startRequest + limitsRequest,
+		Input:   input,
 		// The server drops a request that is still open when its input ends.
 		HoldStdin: true,
 		Output: func(line []byte) error {
@@ -143,16 +103,22 @@ func (c *Codex) askServer(ctx context.Context, access access, request string, is
 			switch {
 			case message.Method != "":
 				return nil
-			case message.ID == limitsID, message.ID == accountID:
-				if !isLast(message) {
-					return nil
-				}
-			// The answer to the first request matters only when it is an error.
-			case message.Error.Message == "":
+			case message.ID == limitsID && !renewed && isAboutLogin(withStatus(message.Error.Message)):
+				renewed = true
+
+				send(renewRequest)
+
 				return nil
-			default:
-				refused = message.Error.Message
+			// If the renewal failed, OpenAI rejects the login again.
+			case message.ID == accountID:
+				send(limitsRequest)
+				return nil
+			// The answer to the first request matters only when it is an error.
+			case message.ID != limitsID && message.Error.Message == "":
+				return nil
 			}
+
+			answer = message
 
 			return errAnswered
 		},
@@ -160,14 +126,19 @@ func (c *Codex) askServer(ctx context.Context, access access, request string, is
 
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("codex did not answer in time; try again later: %w", err)
+		return nil, fmt.Errorf("codex did not answer in time; try again later: %w", err)
 	case !errors.Is(err, errAnswered):
-		return c.explain(&stream{}, err)
-	case refused != "":
-		return c.explainFailure(refused)
+		return nil, c.explain(&stream{}, err)
+	case answer.Error.Message != "":
+		return nil, c.explainFailure(answer.Error.Message)
 	}
 
-	return nil
+	limits := answer.limits()
+	if len(limits) == 0 {
+		return nil, errors.New("codex did not report any")
+	}
+
+	return limits, nil
 }
 
 func (a *serverAnswer) limits() []agent.Limit {

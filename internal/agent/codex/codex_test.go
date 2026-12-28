@@ -1,11 +1,13 @@
 package codex
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -406,7 +408,7 @@ func TestLimits(t *testing.T) {
 	}
 
 	task := runner.tasks[0]
-	if !task.HoldStdin || strings.Count(task.Stdin, "\n") != 4 || homeOf(task) == "" {
+	if !task.HoldStdin || strings.Count(task.Stdin, "\n") != 3 || homeOf(task) == "" {
 		t.Errorf("got task %+v", task)
 	}
 
@@ -418,91 +420,78 @@ func TestLimits(t *testing.T) {
 	}
 }
 
-// TestLimitsRenewLogin checks that a login that OpenAI rejects is renewed, once, before the limits are asked for again. The
-// server may only be stopped once it has told the account, because until then it can be renewing the login itself.
+// server stands in for "codex app-server". It gives one answer to each request after the start, and none once they are
+// used up.
+type server struct {
+	replay
+
+	answers  []string
+	requests []string
+}
+
+func (s *server) Run(_ context.Context, task container.Task) error {
+	input := bufio.NewScanner(io.MultiReader(strings.NewReader(task.Stdin), task.Input))
+
+	for input.Scan() {
+		request := input.Text() + "\n"
+		if strings.Contains(startRequest, request) {
+			continue
+		}
+
+		s.requests = append(s.requests, request)
+
+		if len(s.requests) > len(s.answers) {
+			return context.DeadlineExceeded
+		}
+
+		if err := task.Output([]byte(s.answers[len(s.requests)-1])); err != nil {
+			return err
+		}
+	}
+
+	return input.Err()
+}
+
+// TestLimitsRenewLogin checks that a login that OpenAI rejects is renewed, once, before the limits are asked for again.
 func TestLimitsRenewLogin(t *testing.T) {
 	const (
 		rejected = `{"id":2,"error":{"message":"failed to fetch codex rate limits: GET https://x failed: 401 Unauthorized; "}}`
-		account  = `{"id":3,"result":{}}`
+		renewed  = `{"id":3,"result":{}}`
+		limits   = `{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":42}}}}`
+		signIn   = `run "lgta login codex --profile work"`
 	)
 
-	limits := string(testdata(t, "limits"))
+	all := []string{limitsRequest, renewRequest, limitsRequest}
 
 	for name, test := range map[string]struct {
-		answers  []string // of each server
+		answers  []string
 		requests []string
 		want     string // in the error; empty when the limits come
 	}{
-		"renewed": {
-			[]string{rejected + "\n" + account, account, limits},
-			[]string{limitsRequest, renewRequest, limitsRequest},
-			"",
-		},
-		"account first": {
-			[]string{account + "\n" + rejected, account, limits},
-			[]string{limitsRequest, renewRequest, limitsRequest},
-			"",
-		},
-		"still rejected": {
-			[]string{rejected + "\n" + account, account, rejected + "\n" + account},
-			[]string{limitsRequest, renewRequest, limitsRequest},
-			`run "lgta login codex --profile work"`,
-		},
-		"not renewed": {
-			[]string{rejected + "\n" + account, ""},
-			[]string{limitsRequest, renewRequest},
-			`run "lgta login codex --profile work"`,
-		},
+		"accepted":       {[]string{limits}, all[:1], ""},
+		"renewed":        {[]string{rejected, renewed, limits}, all, ""},
+		"still rejected": {[]string{rejected, renewed, rejected}, all, signIn},
+		"not renewed":    {[]string{rejected, `{"id":3,"error":{"message":"no"}}`, rejected}, all, signIn},
+		"out of time":    {[]string{rejected}, all[:2], "did not answer in time"},
+		"other failure":  {[]string{`{"id":2,"error":{"message":"status 503"}}`}, all[:1], "outage"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			runner := &replay{output: map[string][]byte{}}
-			runner.onRun = func(string) {
-				runner.output["app-server"] = []byte(test.answers[len(runner.tasks)-1])
-			}
+			runner := &server{answers: test.answers}
 
 			got, err := newCodex(t, runner, agent.AuthSubscription).Limits(t.Context())
 			if (err != nil) != (test.want != "") || err != nil && !strings.Contains(err.Error(), test.want) {
 				t.Errorf("got %v", err)
 			}
 
-			if err == nil && len(got) != 2 {
+			if err == nil && len(got) != 1 {
 				t.Errorf("got limits %+v", got)
 			}
 
-			var requests []string
-			for _, task := range runner.tasks {
-				requests = append(requests, task.Stdin)
-			}
-
-			if !slices.Equal(requests, test.requests) {
-				t.Errorf("sent %q", requests)
+			if !slices.Equal(runner.requests, test.requests) {
+				t.Errorf("got requests %q", runner.requests)
 			}
 		})
 	}
-
-	runner := &stopped{}
-	if _, err := newCodex(t, runner, agent.AuthSubscription).Limits(t.Context()); err == nil {
-		t.Error("got no error")
-	}
-
-	if runner.early {
-		t.Error("the server was stopped before it told the account")
-	}
-}
-
-// stopped is a server that refuses the limits and notes whether it is stopped right then.
-type stopped struct {
-	replay
-
-	early bool
-}
-
-func (s *stopped) Run(_ context.Context, task container.Task) error {
-	if task.Stdin == limitsRequest {
-		s.early = s.early || task.Output([]byte(`{"id":2,"error":{"message":"status 401"}}`)) != nil
-	}
-
-	return task.Output([]byte(`{"id":3,"result":{}}`))
 }
 
 // TestLimitsUnavailable checks which failures lie with OpenAI or the login when it is asked for the limits. The answer of
@@ -514,6 +503,7 @@ func TestLimitsUnavailable(t *testing.T) {
 		usage + "401 Unauthorized; content-type=text/plain; body=status 503":              `run "lgta login codex --profile work"`,
 		usage + "503 Service Unavailable; content-type=text/html; body=not logged in":     "overloaded or has an outage",
 		usage + "429 Too Many Requests; content-type=text/plain; body=\nquota exceeded\n": "too many requests",
+		"codex account authentication required to read rate limits":                       `run "lgta login codex --profile work"`,
 		"workspace routing discovery unauthorized (401)":                                  `run "lgta login codex --profile work"`,
 		"failed to fetch codex rate limits: error sending request for url (https://x)":    "lost the connection",
 	} {
@@ -522,7 +512,7 @@ func TestLimitsUnavailable(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		runner := &replay{output: map[string][]byte{"app-server": output}}
+		runner := &server{answers: []string{string(output), `{"id":3,"result":{}}`, string(output)}}
 		_, err = newCodex(t, runner, agent.AuthSubscription).Limits(t.Context())
 
 		unavailable, ok := errors.AsType[*agent.UnavailableError](err)
@@ -554,11 +544,6 @@ func TestLimitsIncomplete(t *testing.T) {
 	}{
 		{"one window without its times", only, []agent.Limit{{Window: 7 * 24 * time.Hour, UsedPercent: 100}}, ""},
 		{"no window", `{"id":2,"result":{"rateLimits":{"primary":null,"secondary":null}}}`, nil, "did not report any"},
-		{
-			"not signed in",
-			`{"id":2,"error":{"code":-32600,"message":"codex account authentication required to read rate limits"}}`,
-			nil, `run "lgta login codex --profile work"`,
-		},
 		{
 			"refused at the start",
 			`{"id":1,"error":{"code":-32600,"message":"bad client"}}`,

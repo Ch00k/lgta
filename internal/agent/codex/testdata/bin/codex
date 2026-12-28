@@ -57,8 +57,7 @@ app-server)
 			(sleep 0.5 && echo "{\"id\":2,$answer}") &
 			;;
 		*'"method":"account/read"'*)
-			# The server renews such a login on its own too, and is not done yet when it refuses the limits.
-			(sleep 1 && renew refresh && renew access && echo '{"id":3,"result":{}}') &
+			(sleep 0.5 && renew refresh && renew access && echo '{"id":3,"result":{}}') &
 			;;
 		esac
 	done
