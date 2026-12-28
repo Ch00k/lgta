@@ -261,3 +261,90 @@ func TestOpenOtherVersion(t *testing.T) {
 		})
 	}
 }
+
+// TestEarlierStatements upgrades a database while an lgta that made version 5 has it open for a review. What that lgta
+// saves still works, before the upgrade and after it, and what it does not save is unknown and not zero.
+func TestEarlierStatements(t *testing.T) {
+	dir := t.TempDir()
+	path := writeDatabase(t, dir, version5+"; PRAGMA user_version = 5")
+
+	db := must[*sql.DB](t)(sql.Open("sqlite", path))
+	defer func() { _ = db.Close() }()
+
+	exec := func(statement string, values ...any) {
+		t.Helper()
+
+		if _, err := db.ExecContext(t.Context(), statement, values...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	begin := func(lock string) {
+		t.Helper()
+		exec(`INSERT INTO changes (url, forge, repo, number, title, state) VALUES (?, ?, ?, ?, ?, ?)
+			ON CONFLICT (url) DO UPDATE SET title = excluded.title, state = excluded.state`,
+			change(1).URL, "github", "octo/app", 1, "Add search", "open")
+		exec(
+			`INSERT INTO reviews (config, change_id, dry_run, head, started, outcome, lock) VALUES (?, ?, ?, ?, ?, ?, ?)
+			RETURNING id`,
+			"work",
+			1,
+			false,
+			"1111",
+			1000,
+			OutcomeRunning,
+			lock,
+		)
+	}
+	addRun := func(review int) {
+		t.Helper()
+		exec(`INSERT INTO runs (review_id, role, reviewer, agent, model, auth, input_tokens, cache_read_tokens,
+				cache_write_tokens, output_tokens, cost_usd, seconds, finished)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			review, "reviewer", "flash", "pi", "deepseek/flash", "api-key", 10, 20, 30, 40, 0.5, 1.5, 2000)
+	}
+	finish := func(review int) {
+		t.Helper()
+		exec(`UPDATE reviews SET
+				finished = ?, outcome = ?, head = coalesce(nullif(?, ''), head), merge_base = ?, round = ?, result = ?,
+				error = ?, review_url = ?, report = ?
+			WHERE id = ?`, 3000, OutcomeDone, "", "2222", 1, "No findings", "", "", `{"findings":[]}`, review)
+	}
+
+	begin("a")
+	addRun(1)
+
+	s := open(t, dir)
+
+	addRun(1)
+	finish(1)
+	begin("b")
+	addRun(2)
+	finish(2)
+	begin("c")
+	exec("UPDATE reviews SET outcome = ? WHERE lock = ? AND outcome = ?", OutcomeCrashed, "c", OutcomeRunning)
+	exec("DELETE FROM reviews WHERE id = ?", 3)
+
+	for query, want := range map[string]int{
+		`SELECT count(*) FROM reviews WHERE outcome = 'done' AND lgta_version = '' AND lines_added IS NULL
+			AND lines_removed IS NULL AND reviewed_lines_added IS NULL AND reviewed_lines_removed IS NULL`: 2,
+		"SELECT count(*) FROM runs WHERE effort IS NULL AND focus IS NULL AND reported_model = ''": 3,
+	} {
+		if got := number(t, s.db, query); got != want {
+			t.Errorf("%s: got %d, want %d", query, got, want)
+		}
+	}
+
+	// It reads its own reviews and those of the later lgta alike.
+	recording := beginWith(t, s, "work", new(change(1)), false)
+	if err := recording.AddRun(t.Context(), onKey(0.5)); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := number(t, db, `SELECT count(*) FROM (
+		SELECT config, reviewer, role, agent, model, auth, count(*), sum(input_tokens), sum(cache_read_tokens),
+			sum(cache_write_tokens), sum(output_tokens), sum(cost_usd), count(*) - count(cost_usd), sum(seconds)
+		FROM runs JOIN reviews ON reviews.id = review_id WHERE runs.finished >= 0
+		GROUP BY config, reviewer, role, agent, model, auth)`); got != 1 {
+		t.Errorf("the runs of one reviewer are in %d groups", got)
+	}
+}

@@ -421,6 +421,44 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+// TestModel checks that a run names the model that answered, by the name that the provider gave it if that is another, also
+// when the run failed later. Without an answer there is none, although pi names the model that it asked for.
+func TestModel(t *testing.T) {
+	exact := func(output []byte) []byte {
+		return bytes.Replace(output, []byte(`"model":`), []byte(`"responseModel":"deepseek-flash-1224","model":`), 1)
+	}
+	invalid := finished(t, "stop", "No defects.", "")
+	failure := recorded(t, "invalid-key")
+
+	for name, test := range map[string]struct {
+		outputs [][]byte
+		err     error
+		want    string
+	}{
+		"same name":             {[][]byte{recorded(t, "review")}, nil, "deepseek/deepseek-flash"},
+		"exact name":            {[][]byte{exact(finished(t, "stop", noFindings, ""))}, nil, "deepseek/deepseek-flash-1224"},
+		"second attempt":        {[][]byte{invalid, exact(finished(t, "stop", noFindings, ""))}, nil, "deepseek/deepseek-flash-1224"},
+		"second attempt failed": {[][]byte{exact(invalid), failure}, nil, "deepseek/deepseek-flash-1224"},
+		"failed after an answer": {
+			[][]byte{slices.Concat(exact(finished(t, "toolUse", "", "")), failure)}, nil, "deepseek/deepseek-flash-1224",
+		},
+		"answer broke off": {[][]byte{exact(finished(t, "error", "No def", "503"))}, nil, "deepseek/deepseek-flash-1224"},
+		"second attempt of another model unusable": {
+			[][]byte{exact(invalid), finished(t, "stop", "No defects.", "")}, nil, "deepseek/deepseek-flash-1224",
+		},
+		"out of time": {
+			[][]byte{exact(finished(t, "toolUse", "", ""))}, context.DeadlineExceeded, "deepseek/deepseek-flash-1224",
+		},
+		"invalid key": {[][]byte{recorded(t, "invalid-key")}, nil, ""},
+		"no output":   {[][]byte{nil}, nil, ""},
+	} {
+		result, _ := newPi(t, &replay{outputs: test.outputs, err: test.err}, "").Run(t.Context(), testTask())
+		if result.Model != test.want {
+			t.Errorf("%s: got the model %q, want %q", name, result.Model, test.want)
+		}
+	}
+}
+
 // TestNewChecksOptions checks the models, efforts and credentials that are refused before anything runs.
 func TestNewChecksOptions(t *testing.T) {
 	for _, test := range []struct {

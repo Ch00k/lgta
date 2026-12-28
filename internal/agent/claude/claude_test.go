@@ -405,6 +405,48 @@ func TestInterruptedUsage(t *testing.T) {
 	}
 }
 
+// TestModel checks that a run names the model that answered: not the alias of the profile, not a model that only helped,
+// and none when no model answered.
+func TestModel(t *testing.T) {
+	failed := &container.ExitError{Code: 1}
+	withHelper := bytes.Replace(recorded(t, "review"), []byte(`"modelUsage":{`),
+		[]byte(`"modelUsage":{"claude-helper-1":{"inputTokens":9000000,"outputTokens":9000000},`), 1)
+
+	for name, test := range map[string]struct {
+		output []byte
+		err    error
+		want   string
+	}{
+		"success":       {recorded(t, "review"), nil, "claude-haiku-5-5"},
+		"with a helper": {withHelper, nil, "claude-haiku-5-5"},
+		"interrupted":   {recorded(t, "interrupted"), context.DeadlineExceeded, "claude-sonnet-5-6"},
+		"without a result": {
+			bytes.Join(bytes.SplitAfter(recorded(t, "review"), []byte("\n"))[:4], nil), context.DeadlineExceeded,
+			"claude-haiku-5-5",
+		},
+		"failed after an answer": {
+			slices.Concat(
+				[]byte(`{"type":"assistant","message":{"id":"1","model":"claude-haiku-5-5"}}`+"\n"),
+				[]byte(`{"type":"assistant","message":{"id":"2","model":"<synthetic>"},"error":"server_error"}`+"\n"),
+			),
+			failed, "claude-haiku-5-5",
+		},
+		"invalid token": {recorded(t, "invalid-token"), failed, ""},
+		"unknown model": {recorded(t, "unknown-model"), failed, ""},
+		"no output":     {nil, failed, ""},
+	} {
+		result, err := newClaude(t, &replay{output: test.output, err: test.err}, agent.AuthSubscription).Run(
+			t.Context(), agent.Task{})
+		if result.Model != test.want || (err == nil) != (test.err == nil) {
+			t.Errorf("%s: got the model %q and %v, want %q", name, result.Model, err, test.want)
+		}
+	}
+
+	if !bytes.Contains(withHelper, []byte("claude-helper-1")) {
+		t.Error("the helper is not in the output")
+	}
+}
+
 // TestLimits checks the limits from a normal answer and from a refusal, and that an API key has none and sends nothing.
 func TestLimits(t *testing.T) {
 	runner := &replay{output: recorded(t, "limits")}

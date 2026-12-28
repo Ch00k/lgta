@@ -36,6 +36,7 @@ func openStore(ctx context.Context) (*store.Store, error) {
 type recorder struct {
 	store     *store.Store // nil when it could not be opened
 	problem   error        // why not
+	version   string       // of lgta
 	profile   string       // its name
 	reviewers map[string]*config.Reviewer
 	progress  io.Writer
@@ -43,8 +44,8 @@ type recorder struct {
 	log       *logfile.Log     // or nil
 }
 
-func newRecorder(ctx context.Context, cfg *config.Config, progress io.Writer) *recorder {
-	r := &recorder{profile: cfg.Name, reviewers: cfg.Reviewers, progress: progress}
+func newRecorder(ctx context.Context, version string, cfg *config.Config, progress io.Writer) *recorder {
+	r := &recorder{version: version, profile: cfg.Name, reviewers: cfg.Reviewers, progress: progress}
 
 	r.store, r.problem = openStore(ctx)
 	if r.problem != nil {
@@ -118,7 +119,7 @@ func (r *recorder) record(
 
 	saving := context.WithoutCancel(ctx)
 
-	recording, err := r.store.Begin(saving, r.profile, change, dryRun)
+	recording, err := r.store.Begin(saving, r.version, r.profile, change, dryRun)
 	if err != nil {
 		r.warn(err)
 
@@ -135,6 +136,12 @@ func (r *recorder) record(
 		ran.Store(true)
 
 		if err := recording.AddRun(saving, r.describe(run)); err != nil {
+			r.warn(err)
+		}
+	}
+
+	pipeline.OnSize = func(size review.Size) {
+		if err := recording.SaveSize(saving, store.Size(size)); err != nil {
 			r.warn(err)
 		}
 	}
@@ -161,6 +168,7 @@ func (r *recorder) describe(run review.Run) store.Run {
 		Who: store.Who{
 			Reviewer: run.Reviewer, Role: run.Role, Agent: reviewer.Agent, Model: reviewer.Model, Auth: reviewer.Auth,
 		},
+		Effort: reviewer.Effort, Focus: reviewer.Focus, ReportedModel: run.Model,
 		Usage: run.Usage,
 		Took:  run.Took,
 	}

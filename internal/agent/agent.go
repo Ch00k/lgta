@@ -96,6 +96,9 @@ type Result struct {
 	// Output is the structured answer. A tool that cannot enforce the schema leaves checking it to the caller, so it is
 	// untrusted. After a failure it is empty, or an earlier answer of the same run that may be usable in part.
 	Output jsontext.Value
+	// Model is the exact name of the model that answered, as the tool reported it. It is empty when no model answered, and
+	// always with Codex, which does not report it.
+	Model  string
 	Usage  Usage
 	Limits []Limit // empty with an API key, or when the tool does not report them with a run
 }

@@ -154,12 +154,12 @@ func (p *Pi) Run(ctx context.Context, task agent.Task) (agent.Result, error) {
 
 	first, err := p.runOnce(ctx, task, agent.Usage{})
 	if err != nil {
-		return agent.Result{Usage: first.totalUsage()}, err
+		return agent.Result{Model: first.usedModel, Usage: first.totalUsage()}, err
 	}
 
 	firstOutput, refusal := wanted.read(first.last.text())
 	if refusal == nil {
-		return agent.Result{Output: firstOutput, Usage: first.totalUsage()}, nil
+		return agent.Result{Output: firstOutput, Model: first.usedModel, Usage: first.totalUsage()}, nil
 	}
 
 	task.Report(agent.Progress{Usage: first.totalUsage(), AskedAgain: true})
@@ -168,12 +168,14 @@ func (p *Pi) Run(ctx context.Context, task agent.Task) (agent.Result, error) {
 
 	second, err := p.runOnce(ctx, task, first.totalUsage())
 	if err != nil {
-		return agent.Result{Output: firstOutput, Usage: second.totalUsage()}, err
+		return agent.Result{Output: firstOutput, Model: first.usedModel, Usage: second.totalUsage()}, err
 	}
+
+	model := second.usedModel
 
 	output, refusal := wanted.read(second.last.text())
 	if output == nil {
-		output = firstOutput
+		output, model = firstOutput, first.usedModel
 		err = fmt.Errorf(
 			"pi did not answer in the requested format, also when asked again (%s); use a stronger model; "+
 				"it said: %s",
@@ -182,7 +184,7 @@ func (p *Pi) Run(ctx context.Context, task agent.Task) (agent.Result, error) {
 		)
 	}
 
-	return agent.Result{Output: output, Usage: second.totalUsage()}, err
+	return agent.Result{Output: output, Model: model, Usage: second.totalUsage()}, err
 }
 
 // runOnce runs pi until its last message. The usage so far is included in what the stream counts.

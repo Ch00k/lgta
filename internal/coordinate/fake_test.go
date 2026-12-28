@@ -369,7 +369,7 @@ func (s *scene) machineIn(dir string) *machine {
 		) (*review.Report, error) {
 			ctx = context.WithoutCancel(ctx)
 
-			recording, err := history.Begin(ctx, "work", change, dryRun)
+			recording, err := history.Begin(ctx, "v0", "work", change, dryRun)
 			if err != nil {
 				return nil, err
 			}

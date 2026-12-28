@@ -268,14 +268,17 @@ func displayPath(filePath string) string {
 	return filePath
 }
 
-func countLines(file gitrepo.File) (added, deleted int) {
-	for _, hunk := range file.Hunks {
-		for _, line := range hunk.Lines {
-			switch {
-			case line.Old == 0:
-				added++
-			case line.New == 0:
-				deleted++
+// countLines counts the lines that the patches of the files add and delete.
+func countLines(files ...gitrepo.File) (added, deleted int) {
+	for _, file := range files {
+		for _, hunk := range file.Hunks {
+			for _, line := range hunk.Lines {
+				switch {
+				case line.Old == 0:
+					added++
+				case line.New == 0:
+					deleted++
+				}
 			}
 		}
 	}

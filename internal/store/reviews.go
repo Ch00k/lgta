@@ -50,6 +50,14 @@ type Ending struct {
 	Report    jsontext.Value // empty when it failed without one
 }
 
+// Size is how many lines a change adds and removes, and how many the patches that the reviewers get do. In a review of what
+// is new, these start from the last review, except for files where it is not clear what is new. So they are not a part of
+// the first two. Files that are left out do not count.
+type Size struct {
+	Added, Removed                 int
+	ReviewedAdded, ReviewedRemoved int
+}
+
 // Recording is a review that runs. Other processes can tell that it does until it is finished or its process ends.
 type Recording struct {
 	store  *Store
@@ -58,8 +66,14 @@ type Recording struct {
 	unlock func()
 }
 
-// Begin saves that a review with the profile of this name starts. The change is nil without a pull request.
-func (s *Store) Begin(ctx context.Context, profile string, change *forge.Change, dryRun bool) (*Recording, error) {
+// Begin saves that this version of lgta starts a review with the profile of this name. The change is nil without a pull
+// request.
+func (s *Store) Begin(
+	ctx context.Context,
+	version, profile string,
+	change *forge.Change,
+	dryRun bool,
+) (*Recording, error) {
 	name := rand.Text()
 	r := &Recording{store: s, lock: filepath.Join(s.running, name)}
 
@@ -92,15 +106,30 @@ func (s *Store) Begin(ctx context.Context, profile string, change *forge.Change,
 		}
 
 		return tx.QueryRowContext(ctx, `
-			INSERT INTO reviews (config, change_id, dry_run, head, started, outcome, lock) VALUES (?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO reviews (lgta_version, config, change_id, dry_run, head, started, outcome, lock)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 			RETURNING id`,
-			profile, changeID, dryRun, head, time.Now().UnixMilli(), OutcomeRunning, name).Scan(&r.id)
+			version, profile, changeID, dryRun, head, time.Now().UnixMilli(), OutcomeRunning, name).Scan(&r.id)
 	})
 	if err != nil {
 		return nil, errors.Join(err, r.release())
 	}
 
 	return r, nil
+}
+
+// SaveSize saves how large the change is.
+func (r *Recording) SaveSize(ctx context.Context, size Size) error {
+	_, err := r.store.db.ExecContext(ctx, `
+		UPDATE reviews SET
+			lines_added = ?, lines_removed = ?, reviewed_lines_added = ?, reviewed_lines_removed = ?
+		WHERE id = ?`,
+		size.Added, size.Removed, size.ReviewedAdded, size.ReviewedRemoved, r.id)
+	if err != nil {
+		return fmt.Errorf("saving the size of the change: %w", err)
+	}
+
+	return nil
 }
 
 // Finish saves how the review ended. An ending without a head keeps the one with which the review began.
