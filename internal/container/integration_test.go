@@ -84,12 +84,25 @@ func proxyOf(t *testing.T, id string) (proxy, volume string) {
 	return proxy, inspect(t, proxy, `{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}`)
 }
 
+// checkProxyGone waits until Docker has removed the proxy. Docker can already be doing that by itself when lgta removes
+// the proxy, and lists it until it is done.
+func checkProxyGone(t *testing.T, proxy string) {
+	t.Helper()
+	checkGone(t, "proxy", proxy, "ps", "--all")
+}
+
 // checkVolumeGone waits until Docker has removed the volume.
 func checkVolumeGone(t *testing.T, volume string) {
 	t.Helper()
+	checkGone(t, "volume", volume, "volume", "ls")
+}
+
+// checkGone waits until the Docker command no longer lists anything with this name.
+func checkGone(t *testing.T, kind, name string, list ...string) {
+	t.Helper()
 
 	for start := time.Now(); ; time.Sleep(100 * time.Millisecond) {
-		output, err := docker(t.Context(), nil, "volume", "ls", "--quiet", "--filter", "name="+volume)
+		output, err := docker(t.Context(), nil, append(list, "--quiet", "--filter", "name="+name)...)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +112,7 @@ func checkVolumeGone(t *testing.T, volume string) {
 		}
 
 		if time.Since(start) > 5*time.Second {
-			t.Errorf("the volume %q is left behind", volume)
+			t.Errorf("the %s %q is left behind", kind, name)
 			return
 		}
 	}
@@ -296,19 +309,7 @@ func TestNothingLeftBehind(t *testing.T) {
 				t.Errorf("container %q is left behind", id)
 			}
 
-			if output, err := docker(
-				t.Context(),
-				nil,
-				"ps",
-				"--all",
-				"--quiet",
-				"--filter",
-				"name="+proxy,
-			); err != nil ||
-				output != "" {
-				t.Errorf("the proxy is left behind: %q, %v", output, err)
-			}
-
+			checkProxyGone(t, proxy)
 			checkVolumeGone(t, volume)
 		})
 	}
