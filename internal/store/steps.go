@@ -10,4 +10,13 @@ const oldestVersion = 5
 //
 // An earlier lgta can have the database open for a running review. So its statements have to work after a step too: what
 // they use stays, and a new column has a default. A step runs in a transaction, with foreign keys turned on.
-var steps []string
+var steps = []string{
+	`ALTER TABLE reviews ADD COLUMN lgta_version TEXT NOT NULL DEFAULT '';
+	ALTER TABLE reviews ADD COLUMN lines_added INTEGER;
+	ALTER TABLE reviews ADD COLUMN lines_removed INTEGER;
+	ALTER TABLE reviews ADD COLUMN reviewed_lines_added INTEGER;
+	ALTER TABLE reviews ADD COLUMN reviewed_lines_removed INTEGER;
+	ALTER TABLE runs ADD COLUMN effort TEXT;
+	ALTER TABLE runs ADD COLUMN focus TEXT;
+	ALTER TABLE runs ADD COLUMN reported_model TEXT NOT NULL DEFAULT ''`,
+}

@@ -177,6 +177,10 @@ func (c *reviewedChange) mustReview(request Request, covers Coverage, marker str
 func TestFollowUp(t *testing.T) {
 	c := newReviewedChange(t)
 
+	var size Size
+
+	c.pipeline.OnSize = func(got Size) { size = got }
+
 	wrong := defectAt(2, "Wrong digit")
 	wrong.File = "numbers.txt"
 	c.reviewer.output = output(t, wrong)
@@ -218,6 +222,10 @@ func TestFollowUp(t *testing.T) {
 
 	c.checkNewInputs()
 
+	if want := (Size{Added: 9, Removed: 8, ReviewedAdded: 2, ReviewedRemoved: 1}); size != want {
+		t.Errorf("got the size %+v, want %+v", size, want)
+	}
+
 	// The author moves the branch to a newer target branch.
 	c.rebase(map[string]string{"other.txt": "other\n"})
 
@@ -225,6 +233,10 @@ func TestFollowUp(t *testing.T) {
 	if len(report.StillOpen) != 2 ||
 		!strings.HasPrefix(c.forge.summary, "**Nothing new to review; 2 earlier findings still open**\n\n") {
 		t.Errorf("got the report %+v and the summary %q", report, c.forge.summary)
+	}
+
+	if want := (Size{Added: 9, Removed: 8}); size != want {
+		t.Errorf("without news: got the size %+v, want %+v", size, want)
 	}
 
 	c.commit(map[string]string{"more.txt": "less\n"})

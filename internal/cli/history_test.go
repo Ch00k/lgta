@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -146,6 +147,112 @@ func TestReviewIsKept(t *testing.T) {
 	}
 }
 
+// TestSavedForComparison reviews a pull request with the real pipeline and looks at what the database has beyond what the
+// commands show. The finding is below the minimum severity, and the judge fails.
+func TestSavedForComparison(t *testing.T) {
+	configPath, address := setUpReview(t)
+
+	config, err := os.ReadFile(configPath) //nolint:gosec // a file of this test
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changed := strings.Replace(string(config), "model = \"opus\"\n", "model = \"opus\"\neffort = \"high\"\n", 1)
+	changed += "min_severity = \"critical\"\n"
+
+	//nolint:gosec // a file of this test
+	if err := os.WriteFile(configPath, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	docker := filepath.Join(filepath.Dir(configPath), "docker")
+	withModel := strings.Replace(agreeingDocker, "answer() {",
+		`answer() { echo '{"type": "assistant", "message": {"id": "1", "model": "claude-opus-5-6"}}';`, 1)
+
+	//nolint:gosec // it has to be executable
+	if err := os.WriteFile(docker, []byte(withModel), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	runOK(t, "review", address, "--profile", configPath, "--dry-run")
+
+	db, err := sql.Open("sqlite", filepath.Join(filepath.Dir(configPath), "lgta", "lgta.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = db.Close() }()
+
+	var version, saved string
+
+	size := make([]int, 4)
+
+	if err := db.QueryRowContext(t.Context(), `SELECT lgta_version, report, lines_added, lines_removed,
+		reviewed_lines_added, reviewed_lines_removed FROM reviews`).Scan(
+		&version, &saved, &size[0], &size[1], &size[2], &size[3]); err != nil {
+		t.Fatal(err)
+	}
+
+	if version == "" || "lgta "+version+"\n" != runOK(t, "version") || !slices.Equal(size, []int{1, 1, 1, 1}) {
+		t.Errorf("got the version %q and the size %v", version, size)
+	}
+
+	var report review.Report
+	if err := json.Unmarshal([]byte(saved), &report); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(report.Findings) != 0 || len(report.Milder) != 1 || report.Milder[0].Title != "Wrong letter" ||
+		!slices.Equal(report.Milder[0].Reviewers, []string{"claude"}) {
+		t.Errorf("got the report %s", saved)
+	}
+
+	var runs int
+	if err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM runs WHERE model = 'opus'
+		AND reported_model = 'claude-opus-5-6' AND effort = 'high' AND focus = ''`).Scan(&runs); err != nil || runs != 2 {
+		t.Errorf("got %d such runs, %v", runs, err)
+	}
+
+	// The finding itself is not for users.
+	for _, options := range [][]string{nil, {"--json"}} {
+		got := runOK(t, append([]string{"show", address, "--profile", configPath}, options...)...)
+		if strings.Contains(got, "Wrong letter") || strings.Contains(got, "findings_below") {
+			t.Errorf("show %v: got\n%s", options, got)
+		}
+	}
+}
+
+// TestShowEarlierReport shows a report that an lgta saved which only counted the findings below the minimum severity.
+func TestShowEarlierReport(t *testing.T) {
+	configPath, address := setUpReview(t)
+
+	history, err := openStore(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = history.Close() }()
+
+	recording, err := history.Begin(t.Context(), "", "", &forge.Change{URL: address, HeadSHA: "1111"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := recording.Finish(t.Context(), store.Ending{
+		Outcome: store.OutcomeDone,
+		Report: []byte(`{"base": "main", "head_sha": "1111", "covers": "everything", "files": ["a"], "left_out": [],
+			"skipped": [], "reviewers": [], "judge": null, "findings": [], "dropped": [], "below_min_severity": 3,
+			"still_open": [], "fixed": [], "answered": [], "earlier_checked": false, "last_review": null}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := runOK(t, "show", address, "--profile", configPath, "--json"); !strings.Contains(
+		got, `"below_min_severity": 3,`) {
+		t.Errorf("got\n%s", got)
+	}
+}
+
 // TestUsageOfProfile checks that --profile leaves out what others used, also in the total. The files need not be right, and the
 // one of an earlier review can be gone, but a name that nothing has is an error.
 func TestUsageOfProfile(t *testing.T) {
@@ -153,7 +260,7 @@ func TestUsageOfProfile(t *testing.T) {
 	writeConfigs(t, map[string]string{"empty": "?"})
 
 	for _, name := range []string{"personal", "work", ""} {
-		history := newRecorder(t.Context(), &config.Config{Name: name, Reviewers: map[string]*config.Reviewer{
+		history := newRecorder(t.Context(), "v0", &config.Config{Name: name, Reviewers: map[string]*config.Reviewer{
 			"r": {Name: "r", Agent: agent.KindClaude, Auth: agent.AuthAPIKey},
 		}}, t.Output())
 		pipeline := &review.Pipeline{}
@@ -616,7 +723,7 @@ func TestRecord(t *testing.T) {
 
 			var progress bytes.Buffer
 
-			history := newRecorder(ctx, &config.Config{Reviewers: map[string]*config.Reviewer{
+			history := newRecorder(ctx, "v0", &config.Config{Reviewers: map[string]*config.Reviewer{
 				"flash": {Name: "flash", Agent: agent.KindPi, Auth: agent.AuthAPIKey, Model: "m"},
 			}}, &progress)
 			defer history.close()
@@ -674,7 +781,7 @@ func TestSpent(t *testing.T) {
 
 	var progress bytes.Buffer
 
-	history := newRecorder(t.Context(), &config.Config{Name: "work", Reviewers: map[string]*config.Reviewer{
+	history := newRecorder(t.Context(), "v0", &config.Config{Name: "work", Reviewers: map[string]*config.Reviewer{
 		"key":   {Name: "key", Agent: agent.KindClaude, Auth: agent.AuthAPIKey},
 		"plan":  {Name: "plan", Agent: agent.KindClaude, Auth: agent.AuthSubscription},
 		"codex": {Name: "codex", Agent: agent.KindCodex, Auth: agent.AuthAPIKey},
@@ -731,7 +838,7 @@ func TestRecordFails(t *testing.T) {
 
 	var progress bytes.Buffer
 
-	history := newRecorder(t.Context(), &config.Config{}, &progress)
+	history := newRecorder(t.Context(), "v0", &config.Config{}, &progress)
 	defer history.close()
 
 	if err := os.RemoveAll(filepath.Join(home, "lgta", "running")); err != nil {
@@ -953,7 +1060,7 @@ func TestCombine(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("XDG_DATA_HOME", t.TempDir())
 
-			history := newRecorder(t.Context(), &config.Config{Reviewers: map[string]*config.Reviewer{
+			history := newRecorder(t.Context(), "v0", &config.Config{Reviewers: map[string]*config.Reviewer{
 				"claude": {Name: "claude", Agent: agent.KindClaude, Auth: agent.AuthAPIKey, Model: "m"},
 			}}, t.Output())
 			defer history.close()
@@ -972,7 +1079,7 @@ func TestCombine(t *testing.T) {
 					})
 
 					if test.overlap {
-						meanwhile, err := history.store.Begin(t.Context(), "", &change, true)
+						meanwhile, err := history.store.Begin(t.Context(), "v0", "", &change, true)
 						if err != nil {
 							t.Fatal(err)
 						}
@@ -1022,7 +1129,7 @@ func TestCombineRunning(t *testing.T) {
 
 	change := forge.Change{URL: "https://github.com/octo/app/pull/7", HeadSHA: "1111", State: forge.StateOpen}
 
-	recording, err := history.Begin(t.Context(), "", &change, false)
+	recording, err := history.Begin(t.Context(), "v0", "", &change, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1036,7 +1143,7 @@ func TestCombineRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	recording, err = history.Begin(t.Context(), "", &change, false)
+	recording, err = history.Begin(t.Context(), "v0", "", &change, false)
 	if err != nil {
 		t.Fatal(err)
 	}

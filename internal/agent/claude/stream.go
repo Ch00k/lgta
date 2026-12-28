@@ -50,12 +50,16 @@ func (w limitWindow) usedUp() bool {
 // modelMessage is a message of the model. Claude Code prints it once for each of its blocks, with the same ID and usage.
 type modelMessage struct {
 	ID    string `json:"id"`
+	Model string `json:"model"` // the exact name, or notFromModel
 	Usage struct {
 		Input      int64 `json:"input_tokens"`
 		CacheRead  int64 `json:"cache_read_input_tokens"`
 		CacheWrite int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"` // the output tokens there are those of the moment when the message began
 }
+
+// notFromModel is the model in a message that Claude Code wrote itself, such as one about a rejected login.
+const notFromModel = "<synthetic>"
 
 // block is a part of a message of the model.
 type block struct {
@@ -98,6 +102,7 @@ type stream struct {
 	errorKind string // of the last failed request, such as "authentication_failed"
 	rateLimit rateLimit
 	lastID    string      // of the model's last message
+	model     string      // that wrote it; the result also lists models that only helped
 	soFar     agent.Usage // of all its messages, without what it wrote
 	steps     []string    // see agent.Progress
 }
@@ -142,6 +147,11 @@ func (s *stream) count(content jsontext.Value) {
 	}
 
 	s.lastID = message.ID
+
+	if message.Model != notFromModel {
+		s.model = message.Model
+	}
+
 	s.soFar = s.soFar.Plus(agent.Usage{
 		InputTokens:      message.Usage.Input,
 		CacheReadTokens:  message.Usage.CacheRead,
@@ -196,7 +206,7 @@ func (s *stream) totalUsage() agent.Usage {
 }
 
 func (s *stream) agentResult() agent.Result {
-	result := agent.Result{Output: s.result.StructuredOutput, Usage: s.totalUsage()}
+	result := agent.Result{Output: s.result.StructuredOutput, Model: s.model, Usage: s.totalUsage()}
 
 	for _, name := range []string{"five_hour", "seven_day"} {
 		window, ok := s.rateLimit.Windows[name]

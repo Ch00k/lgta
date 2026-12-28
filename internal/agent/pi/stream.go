@@ -1,6 +1,7 @@
 package pi
 
 import (
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
@@ -23,6 +24,7 @@ type message struct {
 	Role         string    `json:"role"`
 	Provider     string    `json:"provider"`
 	Model        string    `json:"model"`
+	AnsweredBy   string    `json:"responseModel"` // only when the provider names another model than pi asked for
 	Effort       string    `json:"thinkingLevel"` // only in message_end
 	Content      []content `json:"content"`
 	Usage        usage     `json:"usage"`
@@ -66,11 +68,12 @@ type stream struct {
 	model  string // the provider and model that have to answer
 	effort string // the effort they have to use, or empty for any
 
-	finished bool        // pi has nothing left to do, such as another attempt after an error
-	last     message     // the last complete message of the model
-	usage    agent.Usage // of all complete messages
-	partial  usage       // of the message that is being written; most providers report it only at the end
-	steps    []string    // see agent.Progress
+	finished  bool        // pi has nothing left to do, such as another attempt after an error
+	last      message     // the last complete message of the model
+	usedModel string      // the provider and model of the last one without an error, by the name that the provider gives it
+	usage     agent.Usage // of all complete messages
+	partial   usage       // of the message that is being written; most providers report it only at the end
+	steps     []string    // see agent.Progress
 }
 
 // readLine reads one line of output. A line that is not an event is skipped: if it replaced something important, the
@@ -93,6 +96,12 @@ func (s *stream) readLine(line []byte) error {
 		s.last = received.Message
 		s.usage = sum(s.usage, received.Message.Usage)
 		s.describe(received.Message)
+
+		// Without an answer, pi names the model that it asked for.
+		if received.Message.ErrorMessage == "" {
+			s.usedModel = received.Message.Provider + "/" +
+				cmp.Or(received.Message.AnsweredBy, received.Message.Model)
+		}
 
 		return s.checkModel(received.Message)
 	case received.Type == "compaction_end":
@@ -153,6 +162,11 @@ func (s *stream) totalUsage() agent.Usage {
 	}
 
 	return sum(s.usage, s.partial)
+}
+
+// agentResult returns what the run gave, with this answer.
+func (s *stream) agentResult(output jsontext.Value) agent.Result {
+	return agent.Result{Output: output, Model: s.usedModel, Usage: s.totalUsage()}
 }
 
 func sum(total agent.Usage, more usage) agent.Usage {

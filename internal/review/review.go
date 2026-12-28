@@ -32,7 +32,7 @@ type Pipeline struct {
 	Timeout        time.Duration  // for each run of a reviewer or the judge
 	Slots          *Slots         // limits how many agents run at the same time
 	MaxPlanPercent PlanPercent    // a subscription of which this much is used is left alone
-	MinSeverity    agent.Severity // milder findings are only counted
+	MinSeverity    agent.Severity // milder findings are kept in the report, but only their number is shown
 	Progress       io.Writer      // gets one line at a time; several goroutines write to it
 	// Log gets what only a log has: what the agents do and find. What Progress gets does not go there too. It can be nil.
 	Log *logfile.Log
@@ -43,6 +43,8 @@ type Pipeline struct {
 	// OnRun gets every run of an agent when it ends, also when it failed, because that costs too. Several goroutines call
 	// it.
 	OnRun func(Run)
+	// OnSize gets the size of the change as soon as it is known, before any agent runs. It can be nil.
+	OnSize func(Size)
 	// OnActivity gets what each reviewer and the judge do, whenever that changes. It has to return quickly. Several
 	// goroutines call it. It can be nil.
 	OnActivity func(Activity)
@@ -120,8 +122,16 @@ type Reviewer struct {
 type Run struct {
 	Reviewer string // the name
 	Role     agent.Role
+	Model    string // that answered, see agent.Result
 	Usage    agent.Usage
 	Took     time.Duration
+}
+
+// Size is how many lines a change adds and removes, and how many of them the reviewers get. Files that are left out do not
+// count.
+type Size struct {
+	Added, Removed                 int
+	ReviewedAdded, ReviewedRemoved int
 }
 
 // Report is the outcome of a review. The database keeps it as JSON.
@@ -140,6 +150,8 @@ type Report struct {
 	Dropped   []Dropped        `json:"dropped"`   // by the judge
 	// BelowMinimum counts the findings that are milder than the configured minimum.
 	BelowMinimum int `json:"below_min_severity"`
+	// Milder are these findings. It is nil in the report of an lgta that did not keep them.
+	Milder []Finding `json:"findings_below_min_severity"`
 	// StillOpen are the findings of earlier reviews that are neither resolved nor in Fixed or Answered.
 	StillOpen []OpenThread `json:"still_open"`
 	// Fixed are those whose defect the judge found gone from the code. Once the review is posted, their threads get resolved,
@@ -161,7 +173,7 @@ type Report struct {
 
 	threads     []forge.Thread // on the change when the review began
 	incomplete  bool           // the review failed, so there can be more to find
-	minSeverity agent.Severity // findings that are milder are only counted
+	minSeverity agent.Severity // only the number of milder findings is shown
 }
 
 // Threads returns the threads that were on the change when the review began.
@@ -443,6 +455,13 @@ func (p *Pipeline) review(ctx context.Context, dir string, s subject) (*Report, 
 		return nil, err
 	}
 
+	if p.OnSize != nil {
+		size := Size{}
+		size.Added, size.Removed = countLines(diff.Files...)
+		size.ReviewedAdded, size.ReviewedRemoved = countLines(toReview...)
+		p.OnSize(size)
+	}
+
 	for _, file := range toReview {
 		report.Files = append(report.Files, file.Path)
 	}
@@ -563,6 +582,7 @@ func newReport(s subject, diff gitrepo.Diff) *Report {
 		Skipped:    []Skipped{},
 		Reviewers:  []ReviewerReport{},
 		Findings:   []Finding{},
+		Milder:     []Finding{},
 		Dropped:    []Dropped{},
 		StillOpen:  []OpenThread{},
 		Fixed:      []OpenThread{},
@@ -777,7 +797,7 @@ func (p *Pipeline) run(
 		reviewer.tracker.finishPart(part)
 	}
 
-	p.OnRun(Run{Reviewer: reviewer.Name, Role: role, Usage: result.Usage, Took: took})
+	p.OnRun(Run{Reviewer: reviewer.Name, Role: role, Model: result.Model, Usage: result.Usage, Took: took})
 
 	return result, took, err
 }
@@ -975,16 +995,16 @@ func blame(reviewers []Reviewer, results [][]runResult, reviewed map[int]bool, e
 	return &agent.UnavailableError{Rejected: rejected, Message: err.Error()}
 }
 
-// sortOut takes the findings below the minimum severity out of the report and puts the worst of the others first.
+// sortOut separates the findings below the minimum severity from the others and puts the worst of these first.
 func (p *Pipeline) sortOut(report *Report) {
 	report.minSeverity = p.MinSeverity
 
-	all := len(report.Findings)
+	isShown := func(finding Finding) bool { return finding.Severity.AtLeast(p.MinSeverity) }
+	isMilder := func(finding Finding) bool { return !isShown(finding) }
 
-	report.Findings = slices.DeleteFunc(report.Findings, func(finding Finding) bool {
-		return !finding.Severity.AtLeast(p.MinSeverity)
-	})
-	report.BelowMinimum = all - len(report.Findings)
+	report.Milder = slices.DeleteFunc(slices.Clone(report.Findings), isShown)
+	report.BelowMinimum = len(report.Milder)
+	report.Findings = slices.DeleteFunc(report.Findings, isMilder)
 
 	slices.SortStableFunc(report.Findings, func(a, b Finding) int {
 		return cmp.Or(

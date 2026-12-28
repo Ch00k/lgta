@@ -596,7 +596,8 @@ func TestFocusedReviewer(t *testing.T) {
 	}
 }
 
-// TestMinSeverity checks that milder findings are only counted.
+// TestMinSeverity checks that milder findings are apart from the others, with who found them, and that only their number
+// is shown.
 func TestMinSeverity(t *testing.T) {
 	dir, _ := newRepo(t)
 
@@ -608,7 +609,7 @@ func TestMinSeverity(t *testing.T) {
 			EndLine:   2,
 			Side:      agent.SideNew,
 			Severity:  severity,
-			Title:     "T",
+			Title:     "Finding that is " + string(severity),
 			Body:      "B",
 		})
 	}
@@ -618,7 +619,61 @@ func TestMinSeverity(t *testing.T) {
 
 	report, err := p.ReviewBranch(t.Context(), openLocal(t, dir), "main")
 	if err != nil || len(report.Findings) != 2 || report.BelowMinimum != 1 {
+		t.Fatalf("got %+v, %v", report, err)
+	}
+
+	if len(report.Milder) != 1 || report.Milder[0].Severity != agent.SeverityMinor ||
+		!slices.Equal(report.Milder[0].Reviewers, []string{"first"}) {
+		t.Errorf("got the milder findings %+v", report.Milder)
+	}
+
+	var text strings.Builder
+
+	report.writeSummary(&text)
+
+	if !strings.Contains(text.String(), "Not shown: 1 finding below the minimum severity.\n") ||
+		strings.Contains(text.String(), "Finding that is") {
+		t.Errorf("got the summary\n%s", text.String())
+	}
+}
+
+// TestSize checks that the size of the change is known before an agent runs, so also when all of them fail, and that files
+// that are left out and binary ones add nothing.
+func TestSize(t *testing.T) {
+	dir, _ := newRepo(t)
+
+	for name, content := range map[string]string{
+		"go.sum": strings.Repeat("a\n", 1000), "image.png": "\x00\n\n", "api.gen": strings.Repeat("a\n", 1000),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gittest.Run(t, dir, "", "add", "--all")
+	gittest.Run(t, dir, "", "commit", "--quiet", "--message", "More")
+
+	var sizes []Size
+
+	p, _ := newPipeline(t, &scriptedAgent{err: errors.New("no credit"), onStart: func() {
+		if len(sizes) != 1 {
+			t.Errorf("when the reviewer starts: got the sizes %+v", sizes)
+		}
+	}})
+	p.OnSize = func(size Size) { sizes = append(sizes, size) }
+
+	report, err := p.ReviewBranch(t.Context(), openLocal(t, dir), "main")
+	if err == nil || report != nil {
 		t.Errorf("got %+v, %v", report, err)
+	}
+
+	// The lines are those that TestReviewBranch has in files.md.
+	if want := (Size{Added: 7, Removed: 7, ReviewedAdded: 7, ReviewedRemoved: 7}); !slices.Equal(sizes, []Size{want}) {
+		t.Errorf("got the sizes %+v, want %+v", sizes, want)
+	}
+
+	if _, err := p.ReviewBranch(t.Context(), openLocal(t, dir), "nowhere"); err == nil || len(sizes) != 1 {
+		t.Errorf("without a diff: got %v and the sizes %+v", err, sizes)
 	}
 }
 

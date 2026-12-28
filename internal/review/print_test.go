@@ -62,6 +62,9 @@ func hostileReport() *Report {
 			{Name: "pi", Parts: 3, FailedParts: 2, Error: "no credit"},
 		},
 		BelowMinimum: 1,
+		Milder: []Finding{{
+			Finding: agent.Finding{File: "a.go", Title: "Hidden"}, Reviewers: []string{"claude"},
+		}},
 	}
 }
 

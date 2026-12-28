@@ -337,11 +337,11 @@ func runReview(
 
 	_, _ = fmt.Fprintln(progress, "Profile:", review.Printable(chosen.file.Path))
 
-	history := newRecorder(ctx, chosen.file, progress)
+	version := cmd.Root().Version
+	history := newRecorder(ctx, version, chosen.file, progress)
 	defer history.close()
 
 	history.display, history.log = shown, log
-	version := cmd.Root().Version
 
 	if flags.base != "" {
 		report, err := reviewBranch(ctx, chosen, history, flags, version)

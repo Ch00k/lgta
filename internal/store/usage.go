@@ -21,19 +21,22 @@ type Who struct {
 // Run is one run of an agent.
 type Run struct {
 	Who
-	Usage agent.Usage
-	Took  time.Duration
+	Effort        string // in the profile; empty when the agent chose
+	Focus         string // likewise; empty for everything
+	ReportedModel string // the exact name of the model that answered; empty when the agent reported none
+	Usage         agent.Usage
+	Took          time.Duration
 }
 
 // AddRun saves a run of the review, which ends now.
 func (r *Recording) AddRun(ctx context.Context, run Run) error {
 	_, err := r.store.db.ExecContext(ctx, `
 		INSERT INTO runs (review_id, role, reviewer, agent, model, auth, input_tokens, cache_read_tokens,
-			cache_write_tokens, output_tokens, cost_usd, seconds, finished)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			cache_write_tokens, output_tokens, cost_usd, seconds, finished, effort, focus, reported_model)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.id, run.Role, run.Reviewer, run.Agent, run.Model, run.Auth, run.Usage.InputTokens, run.Usage.CacheReadTokens,
 		run.Usage.CacheWriteTokens, run.Usage.OutputTokens, run.Usage.CostUSD, run.Took.Seconds(),
-		time.Now().UnixMilli())
+		time.Now().UnixMilli(), run.Effort, run.Focus, run.ReportedModel)
 	if err != nil {
 		return fmt.Errorf("saving what %s used: %w", run.Reviewer, err)
 	}

@@ -29,6 +29,14 @@ Every review that ran is kept in `~/.local/share/lgta/lgta.db`, also dry runs an
 upgrades that file when it first uses it. An older lgta then refuses the file: run `lgta update`, and do not delete the
 file.
 
+To compare reviewers and settings later, the file also has what no command shows:
+
+- the effort and the focus of the reviewer in each run, and the exact model that the agent reported. Codex does not
+  report it.
+- the version of lgta
+- the lines that the change adds and removes, and those that the reviewers got. Files that lgta leaves out do not count.
+- the findings below `min_severity`
+
 The cache in `~/.cache/lgta` has a clone of each repository. A review removes the clones that no review has used for 30
 days. If no lgta runs, you can delete the whole cache: the next review clones again.
 

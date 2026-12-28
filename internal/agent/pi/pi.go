@@ -152,23 +152,23 @@ func (p *Pi) Run(ctx context.Context, task agent.Task) (agent.Result, error) {
 
 	task.Prompt += wanted.instructions()
 
-	first, err := p.runOnce(ctx, task, agent.Usage{})
+	first, err := p.runOnce(ctx, task, &stream{})
 	if err != nil {
-		return agent.Result{Usage: first.totalUsage()}, err
+		return first.agentResult(nil), err
 	}
 
 	firstOutput, refusal := wanted.read(first.last.text())
 	if refusal == nil {
-		return agent.Result{Output: firstOutput, Usage: first.totalUsage()}, nil
+		return first.agentResult(firstOutput), nil
 	}
 
 	task.Report(agent.Progress{Usage: first.totalUsage(), AskedAgain: true})
 
 	task.Prompt += repairInstructions(first.last.text(), refusal)
 
-	second, err := p.runOnce(ctx, task, first.totalUsage())
+	second, err := p.runOnce(ctx, task, first)
 	if err != nil {
-		return agent.Result{Output: firstOutput, Usage: second.totalUsage()}, err
+		return second.agentResult(firstOutput), err
 	}
 
 	output, refusal := wanted.read(second.last.text())
@@ -182,12 +182,15 @@ func (p *Pi) Run(ctx context.Context, task agent.Task) (agent.Result, error) {
 		)
 	}
 
-	return agent.Result{Output: output, Usage: second.totalUsage()}, err
+	return second.agentResult(output), err
 }
 
-// runOnce runs pi until its last message. The usage so far is included in what the stream counts.
-func (p *Pi) runOnce(ctx context.Context, task agent.Task, usage agent.Usage) (*stream, error) {
-	out := &stream{model: p.options.Model, effort: p.options.Effort, usage: usage}
+// runOnce runs pi until its last message. The stream includes the usage of the earlier run, and its model until there is
+// another answer.
+func (p *Pi) runOnce(ctx context.Context, task agent.Task, earlier *stream) (*stream, error) {
+	out := &stream{
+		model: p.options.Model, effort: p.options.Effort, usage: earlier.totalUsage(), usedModel: earlier.usedModel,
+	}
 
 	err := p.runner.Run(ctx, container.Task{
 		Command: p.command(),

@@ -25,7 +25,15 @@ CREATE TABLE reviews (
     review_url TEXT NOT NULL DEFAULT '',        -- empty unless it was posted
     report     TEXT NOT NULL DEFAULT '',        -- JSON, or empty when it failed without one
     lock       TEXT NOT NULL,                   -- the name of the file that is locked while it runs
-    config     TEXT NOT NULL DEFAULT ''         -- the name of the profile, or empty when it is not known
+    config     TEXT NOT NULL DEFAULT '',        -- the name of the profile, or empty when it is not known
+    lgta_version TEXT NOT NULL DEFAULT '',      -- of the lgta that ran it, or empty when it is not known
+    -- How many lines the change adds and removes, and how many of them the reviewers got, which is less in a review of
+    -- what is new. Files that lgta leaves out, such as lock files and generated ones, do not count. All four are null when
+    -- the size is not known: the review failed before that, or an earlier lgta ran it.
+    lines_added            INTEGER,
+    lines_removed          INTEGER,
+    reviewed_lines_added   INTEGER,
+    reviewed_lines_removed INTEGER
 ) STRICT;
 
 CREATE INDEX reviews_by_change ON reviews (change_id, id);
@@ -46,7 +54,12 @@ CREATE TABLE runs (
     output_tokens      INTEGER NOT NULL,
     cost_usd           REAL, -- null when the agent reported no price
     seconds            REAL NOT NULL,
-    finished           INTEGER NOT NULL
+    finished           INTEGER NOT NULL,
+    -- These two are what the profile said, and null when an earlier lgta saved the run.
+    effort             TEXT, -- empty when the agent chose
+    focus              TEXT, -- empty for everything; a judge ignores it
+    -- The exact name of the model that answered, as the agent reported it. It is empty when it reported none.
+    reported_model     TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE INDEX runs_by_review ON runs (review_id);

@@ -49,7 +49,7 @@ func help(ctx context.Context, helper, dir string) error {
 	}
 
 	if helper == "hang" {
-		if _, err := s.Begin(ctx, "work", new(change(1)), false); err != nil {
+		if _, err := s.Begin(ctx, "v0", "work", new(change(1)), false); err != nil {
 			return err
 		}
 
@@ -58,7 +58,7 @@ func help(ctx context.Context, helper, dir string) error {
 	}
 
 	for i := range helperReviews {
-		r, err := s.Begin(ctx, "work", new(change(i)), false)
+		r, err := s.Begin(ctx, "v0", "work", new(change(i)), false)
 		if err != nil {
 			return err
 		}
@@ -143,7 +143,7 @@ func begin(t *testing.T, s *Store, change *forge.Change, dryRun bool) *Recording
 func beginWith(t *testing.T, s *Store, profile string, change *forge.Change, dryRun bool) *Recording {
 	t.Helper()
 
-	r, err := s.Begin(t.Context(), profile, change, dryRun)
+	r, err := s.Begin(t.Context(), "v0", profile, change, dryRun)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -454,5 +454,43 @@ func TestClaims(t *testing.T) {
 
 	if got, err := s.Claim(t.Context(), first.ChangeURL); err != nil || got != (Claim{}) {
 		t.Errorf("after its end: got %+v, %v", got, err)
+	}
+}
+
+// TestComparisonData saves what tells the runs of a reviewer apart after its settings or its model have changed, and how
+// much the reviewers got. An effort that the agent chose is empty, and a size that nobody saved is unknown.
+func TestComparisonData(t *testing.T) {
+	s := open(t, t.TempDir())
+	recording, unsized := begin(t, s, new(change(1)), false), begin(t, s, new(change(2)), false)
+
+	if err := recording.SaveSize(t.Context(),
+		Size{Added: 10, Removed: 4, ReviewedAdded: 3, ReviewedRemoved: 0}); err != nil {
+		t.Fatal(err)
+	}
+
+	set := onKey(1)
+	set.Effort, set.Focus, set.ReportedModel = "high", "security", "deepseek/flash-1224"
+
+	for _, run := range []Run{set, onKey(1)} {
+		if err := recording.AddRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	finish(t, recording, Ending{Outcome: OutcomeDone})
+	finish(t, unsized, Ending{Outcome: OutcomeFailed})
+
+	for _, query := range []string{
+		`SELECT count(*) FROM reviews WHERE outcome = 'done' AND lgta_version = 'v0' AND lines_added = 10
+			AND lines_removed = 4 AND reviewed_lines_added = 3 AND reviewed_lines_removed = 0`,
+		`SELECT count(*) FROM reviews WHERE outcome = 'failed' AND lgta_version = 'v0' AND lines_added IS NULL
+			AND lines_removed IS NULL AND reviewed_lines_added IS NULL AND reviewed_lines_removed IS NULL`,
+		`SELECT count(*) FROM runs WHERE model = 'deepseek/flash' AND effort = 'high' AND focus = 'security'
+			AND reported_model = 'deepseek/flash-1224'`,
+		"SELECT count(*) FROM runs WHERE effort = '' AND focus = '' AND reported_model = ''",
+	} {
+		if got := number(t, s.db, query); got != 1 {
+			t.Errorf("%s: got %d", query, got)
+		}
 	}
 }
